@@ -1,0 +1,394 @@
+#!/usr/bin/env bash
+# ✨ wick — small helper CLI
+#   wick doctor            check that every piece is installed and wired up
+#   wick preview           render the Claude Code status line with sample data
+#   wick notify-test       send a test desktop notification (+ sound)
+#   wick set <key> <val>   change a setting, e.g.  set lang ka · set sound off
+#   wick bench             how fast is it? (startup, prompt, slowest parts)
+#   wick theme [name]      pick a color theme (live preview) · theme list
+#   wick update            get the newest version (shows what's new)
+#   wick version           installed version · is there an update?
+#   wick config            open config.sh in $EDITOR
+set -uo pipefail
+
+DEST="$HOME/.config/wick"
+CFG="$DEST/config.sh"
+STATE="$DEST/state"
+P=$'\033[38;2;203;166;247m' G=$'\033[38;2;166;227;161m' Y=$'\033[38;2;249;226;175m'
+Rd=$'\033[38;2;243;139;168m' D=$'\033[38;2;108;112;134m' Bo=$'\033[1m' R=$'\033[0m'
+have() { command -v "$1" >/dev/null 2>&1; }
+
+usage() { sed -n '3,11p' "$0" | sed 's/^# \{0,1\}//'; }
+
+# ── doctor ──────────────────────────────────────────────────────────
+doctor() {
+  local fails=0 warns=0
+  pass() { printf '  %s✓%s %s\n' "$G" "$R" "$*"; }
+  meh()  { printf '  %s!%s %s\n' "$Y" "$R" "$*"; warns=$((warns + 1)); }
+  bad()  { printf '  %s✗%s %s\n' "$Rd" "$R" "$*"; fails=$((fails + 1)); }
+  sect() { printf '\n%s%s%s%s\n' "$P" "$Bo" "$*" "$R"; }
+
+  printf '%s%s✨ wick doctor%s\n' "$P" "$Bo" "$R"
+  sect "Files"
+  [ -f "$DEST/wick.zsh" ] && pass "wick.zsh" || bad "wick.zsh missing — run ./install.sh"
+  [ -f "$CFG" ] && pass "config.sh" || bad "config.sh missing — run ./install.sh"
+  [ -f "$DEST/theme.sh" ] && pass "theme: ${WICK_THEME:-?}" || meh "no theme applied — wick theme"
+  grep -q "# wick$" "$HOME/.zshrc" 2>/dev/null && pass "~/.zshrc loads wick" || bad "~/.zshrc does not load wick"
+  [ -x "$DEST/claude/statusline.sh" ] && pass "status line script" || bad "status line script missing"
+  [ -x "$DEST/claude/notify.sh" ] && pass "notify script" || bad "notify script missing"
+
+  sect "Shell & tools"
+  [ "$(basename "${SHELL:-}")" = zsh ] && pass "login shell is zsh" || meh "login shell is ${SHELL:-?} (chsh -s \$(command -v zsh))"
+  have jq && pass "jq" || bad "jq (required by the status line & notifications)"
+  have starship && pass "starship $(starship --version 2>/dev/null | head -n1 | awk '{print $2}')" || bad "starship not found"
+  local t; for t in fzf bat eza zoxide fd btop; do have "$t" && pass "$t" || meh "$t not installed (optional)"; done
+  if have fc-list; then
+    fc-list 2>/dev/null | grep -q "DejaVuSansM Nerd Font" && pass "Nerd Font" || meh "DejaVuSansM Nerd Font not found — icons may show as boxes"
+  fi
+
+  sect "Claude Code"
+  local f any=0
+  for f in "$HOME/.claude/settings.json" "${CLAUDE_CONFIG_DIR:+$CLAUDE_CONFIG_DIR/settings.json}" "$HOME"/.claude-*/settings.json; do
+    [ -n "$f" ] && [ -f "$f" ] || continue
+    any=1
+    if ! jq empty "$f" 2>/dev/null; then bad "$f is not valid JSON"; continue; fi
+    if jq -e '.statusLine.command // "" | contains("/.config/wick/")' "$f" >/dev/null; then
+      pass "$f: status line"
+    else
+      meh "$f: status line is not wick's"
+    fi
+    jq -e '[.hooks.Stop[]?.hooks[]?.command // ""] | any(contains("/.config/wick/"))' "$f" >/dev/null \
+      && pass "$f: notification hooks" || meh "$f: notification hooks not set"
+  done
+  [ "$any" = 1 ] || meh "no Claude Code settings.json found"
+  if [ -x "$DEST/claude/statusline.sh" ] && have jq; then
+    local out; out=$(printf '{"model":{"display_name":"Test"}}' | "$DEST/claude/statusline.sh" 2>&1)
+    [[ "$out" == *Test* ]] && pass "status line renders" || bad "status line failed: $out"
+  fi
+
+  local cf="${CODEX_HOME:-$HOME/.codex}/config.toml"
+  if [ -f "$cf" ] || have codex; then
+    sect "Codex"
+    if [ ! -f "$cf" ]; then meh "no $cf — run ./install.sh"
+    elif ! have python3; then meh "python3 missing — can't check $cf"
+    elif [ ! -f "$DEST/codex/configure.py" ]; then meh "Codex support not installed — run ./install.sh"
+    else
+      local r rc=0; r=$(python3 "$DEST/codex/configure.py" check "$cf" 2>&1) || rc=$?
+      case $rc in
+        0) pass "$cf: $r" ;;
+        2) bad "$cf: $r" ;;
+        3) meh "needs Python ≥ 3.11 or python3-tomli to check $cf" ;;
+        *) meh "$cf: wick settings not found — run ./install.sh" ;;
+      esac
+      grep -q '^notify *=.*wick' "$cf" && pass "Codex notifications" || meh "Codex notify is not wick's"
+    fi
+  fi
+
+  sect "Notifications"
+  have notify-send && pass "notify-send" || meh "notify-send missing (apt install libnotify-bin)"
+  have paplay && pass "paplay (sound)" || meh "paplay missing (apt install pulseaudio-utils)"
+  if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    meh "Wayland session: can't detect a focused terminal, so you'll be notified even while looking"
+  fi
+
+  printf '\n'
+  if (( fails > 0 )); then printf '%s%d problem(s)%s, %d warning(s)\n' "$Rd" "$fails" "$R" "$warns"; return 1
+  elif (( warns > 0 )); then printf '%sAll essentials OK%s, %d warning(s)\n' "$G" "$R" "$warns"
+  else printf '%sEverything looks great ✨%s\n' "$G" "$R"; fi
+}
+
+# ── preview ─────────────────────────────────────────────────────────
+preview() {
+  local sl="$DEST/claude/statusline.sh"
+  [ -x "$sl" ] || sl="$(dirname "$(readlink -f "$0")")/../claude/statusline.sh"
+  local now; now=$(date +%s)
+  local pct
+  for pct in 12 63 91; do
+    jq -n --arg dir "$PWD" --argjson now "$now" --argjson pct "$pct" '{
+      model: {display_name: "Opus 5.5"}, effort: {level: "medium"}, fast_mode: ($pct > 50),
+      workspace: {current_dir: $dir},
+      cost: {total_cost_usd: ($pct / 8), total_duration_ms: ($pct * 60000), total_lines_added: ($pct * 10), total_lines_removed: $pct},
+      context_window: {used_percentage: $pct},
+      rate_limits: {five_hour: {used_percentage: ($pct * 0.6), resets_at: ($now + 7200)},
+                    seven_day: {used_percentage: ($pct / 3), resets_at: ($now + 300000)}}
+    }' | "$sl"
+    printf '\n'
+  done
+}
+
+# ── bench ───────────────────────────────────────────────────────────
+bench() {
+  ms() { local s e; s=$(date +%s%N); "$@" >/dev/null 2>&1 </dev/null; e=$(date +%s%N); echo $(( (e - s) / 1000000 )); }
+  best() { local b=999999 t; for _ in 1 2 3 4 5; do t=$(ms "$@"); (( t < b )) && b=$t; done; echo "$b"; }
+  grade() {  # $1=ms $2=great-below $3=ok-below
+    if   (( $1 < $2 )); then printf '%s%4d ms ⚡%s' "$G" "$1" "$R"
+    elif (( $1 < $3 )); then printf '%s%4d ms%s' "$Y" "$1" "$R"
+    else                     printf '%s%4d ms 🐢%s' "$Rd" "$1" "$R"; fi
+  }
+  printf '%s%s⏱  wick bench%s  %s(best of 5, in %s)%s\n\n' "$P" "$Bo" "$R" "$D" "${PWD/#$HOME/\~}" "$R"
+  have zsh && printf '  new terminal (zsh startup)  %s\n' "$(grade "$(best zsh -i -c exit)" 100 300)"
+  if have starship; then
+    printf '  prompt after each command   %s\n' "$(grade "$(best env WICK_OS_ICON=x starship prompt)" 30 100)"
+    printf '\n  %sslowest prompt parts:%s\n' "$D" "$R"
+    starship timings 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk -F' - ' 'NF >= 2 && $2 ~ /ms/ { gsub(/^ +| +$/, "", $1); gsub(/ /, "", $2); printf "    %-16s %s\n", $1, $2 }' | head -n 4
+  fi
+  if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    printf '\n  git status here             %s\n' "$(grade "$(best git --no-optional-locks status --porcelain)" 30 150)"
+    [ "$(git config --get core.untrackedCache)" = true ] || \
+      printf '  %stip:%s git config --global core.untrackedCache true  (much faster on big repos)\n' "$Y" "$R"
+  fi
+  printf '\n'
+}
+
+# ── themes ──────────────────────────────────────────────────────────
+theme_dir() {
+  if [ -d "$DEST/themes" ]; then printf '%s' "$DEST/themes"
+  else printf '%s' "$(dirname "$(readlink -f "$0")")/../themes"; fi
+}
+declare -A T
+load_theme() {  # $1=id → T[key]=value
+  local f k v; f="$(theme_dir)/$1.theme"
+  [ -f "$f" ] || return 1
+  T=(); while IFS='=' read -r k v; do [ -n "$k" ] && T[$k]=$v; done < "$f"
+}
+fgc() { local x=${1#\#}; printf '\033[38;2;%d;%d;%dm' "0x${x:0:2}" "0x${x:2:2}" "0x${x:4:2}"; }
+bgc() { local x=${1#\#}; printf '\033[48;2;%d;%d;%dm' "0x${x:0:2}" "0x${x:2:2}" "0x${x:4:2}"; }
+
+theme_preview() {  # draws a little terminal in the theme's own colors
+  load_theme "$1" || return 1
+  local B; B=$(bgc "${T[bg]}")
+  local w=58 line
+  row() { printf '%s %s\033[K%s\n' "$B" "$1" "$R"; }
+  printf '%s\033[K%s\n' "$B" "$R"
+  row "$(fgc "${T[mauve]}")${Bo}  ${T[name]}${R}${B}  $(fgc "${T[overlay1]}")${T[kind]}"
+  printf '%s\033[K%s\n' "$B" "$R"
+  row "$(fgc "${T[peach]}")${Bo}●${R}${B} $(fgc "${T[blue]}")${Bo}~/projects/api${R}${B} $(fgc "${T[mauve]}")${Bo} main${R}${B} $(fgc "${T[yellow]}")✎2 ?1 ${R}${B}$(fgc "${T[sapphire]}")${Bo}☸ stage${R}${B}  $(fgc "${T[overlay1]}")20:14"
+  row "$(fgc "${T[green]}")${Bo}❯${R}${B} $(fgc "${T[text]}")kubectl get pods"
+  row "$(fgc "${T[overlay1]}")NAME            STATUS     AGE"
+  row "$(fgc "${T[text]}")api-7f9c        $(fgc "${T[green]}")Running$(fgc "${T[text]}")    3d"
+  row "$(fgc "${T[text]}")worker-2b1a     $(fgc "${T[red]}")CrashLoop$(fgc "${T[text]}")  5m"
+  row "$(fgc "${T[red]}")${Bo}✘ 1 ERROR${R}${B} $(fgc "${T[red]}")${Bo}🔥 ☸ shop-prod${R}${B}"
+  row "$(fgc "${T[red]}")${Bo}❯${R}${B} $(fgc "${T[text]}")ai restart the api deployment"
+  printf '%s\033[K%s\n' "$B" "$R"
+  row "$(fgc "${T[mauve]}")${Bo}󰚩 Opus${R}${B} $(fgc "${T[lavender]}")◐ medium $(fgc "${T[overlay1]}")│ $(fgc "${T[green]}")▰▰▰▱▱▱▱▱▱▱ 31% $(fgc "${T[overlay1]}")│ $(fgc "${T[peach]}")≈\$1.20"
+  printf '%s\033[K%s\n' "$B" "$R"
+  local sw="" c; IFS=',' read -ra pal <<<"${T[ansi]}"
+  for c in "${pal[@]:0:8}"; do sw+="$(bgc "$c")    "; done; row "$sw$B"
+  sw=""; for c in "${pal[@]:8:8}"; do sw+="$(bgc "$c")    "; done; row "$sw$B"
+  printf '%s\033[K%s\n' "$B" "$R"
+}
+
+apply_theme() {  # $1=id
+  load_theme "$1" || { echo "unknown theme: $1  (wick theme list)" >&2; return 1; }
+  local id=$1 k
+  # 1. colors for wick.zsh, the Claude status line and fzf
+  {
+    printf '# wick — active theme (written by `wick theme`)\n'
+    printf 'WICK_THEME=%s\nWICK_BAT_THEME=%s\n' "$id" "${T[bat]}"
+    for k in rosewater pink mauve red peach yellow green teal sky sapphire blue lavender text overlay1 surface1 bg fg; do
+      printf 'WICK_C_%s=%s\n' "$k" "${T[$k]}"
+    done
+    printf "WICK_FZF_COLORS='bg+:%s,spinner:%s,hl:%s,fg:%s,header:%s,info:%s,pointer:%s,marker:%s,fg+:%s,prompt:%s,hl+:%s,border:%s'\n" \
+      "${T[surface1]}" "${T[rosewater]}" "${T[red]}" "${T[text]}" "${T[red]}" "${T[mauve]}" "${T[rosewater]}" "${T[lavender]}" "${T[text]}" "${T[mauve]}" "${T[red]}" "${T[blue]}"
+  } > "$DEST/theme.sh.tmp" && mv -f "$DEST/theme.sh.tmp" "$DEST/theme.sh"
+  # 2. starship palette (ours only; the "installed" copy too, so updates don't see it as your edit)
+  local f
+  for f in "$HOME/.config/starship.toml" "$STATE/starship.installed.toml"; do
+    [ -f "$f" ] && grep -q '^# wick — ' "$f" && grep -q "^\[palettes\.$id\]" "$f" && \
+      sed -i "s/^palette = \".*\"/palette = \"$id\"/" "$f"
+  done
+  # 3. GNOME Terminal profile — open windows change instantly
+  if [ -f "$STATE/gnome-profile-id" ] && have dconf; then
+    local p="/org/gnome/terminal/legacy/profiles:/:$(cat "$STATE/gnome-profile-id")/" pal
+    pal="[$(sed "s/#[0-9a-fA-F]\{6\}/'&'/g" <<<"${T[ansi]}" | sed 's/,/, /g')]"
+    dconf write "${p}background-color" "'${T[bg]}'"
+    dconf write "${p}foreground-color" "'${T[fg]}'"
+    dconf write "${p}cursor-background-color" "'${T[cursor]}'"
+    dconf write "${p}cursor-foreground-color" "'${T[bg]}'"
+    dconf write "${p}highlight-background-color" "'${T[sel]}'"
+    dconf write "${p}highlight-foreground-color" "'${T[fg]}'"
+    dconf write "${p}palette" "$pal"
+  fi
+  # 4. remember it
+  if [ -f "$CFG" ]; then
+    if grep -q '^WICK_THEME=' "$CFG"; then sed -i "s/^WICK_THEME=[^[:space:]#]*/WICK_THEME=$id/" "$CFG"
+    else printf 'WICK_THEME=%-11s # color theme — wick theme\n' "$id" >> "$CFG"; fi
+  fi
+}
+
+theme() {
+  local dir; dir=$(theme_dir)
+  case "${1:-}" in
+    list|ls)
+      local f id cur=${WICK_THEME:-catppuccin-mocha}
+      for f in "$dir"/*.theme; do
+        id=$(basename "$f" .theme); load_theme "$id"
+        local sw="" c; IFS=',' read -ra pal <<<"${T[ansi]}"
+        for c in "${pal[@]:1:6}"; do sw+="$(bgc "$c")  "; done
+        printf ' %s %-18s %s%s  %s%s%s\n' "$([ "$id" = "$cur" ] && echo "$G●$R" || echo ' ')" "$id" "$(bgc "${T[bg]}")  $sw" "$R" "$D" "${T[name]}" "$R"
+      done ;;
+    _preview) theme_preview "$2" ;;
+    "")
+      if have fzf && [ -t 0 ] && [ -t 1 ]; then
+        local pick
+        pick=$(for f in "$dir"/*.theme; do basename "$f" .theme; done | \
+          fzf --height 100% --layout=reverse --border=rounded --prompt "🎨 theme ❯ " \
+              --header "↑↓ preview · Enter apply · Esc cancel" --preview "$0 theme _preview {}" \
+              --preview-window "right,64%,border-left" --no-info) || return 0
+        [ -n "$pick" ] && theme "$pick"
+      else
+        theme list
+        printf '\n  wick theme <name>\n'
+      fi ;;
+    *)
+      apply_theme "$1" || return 1
+      printf '%s✓%s theme %s%s%s — terminal colors changed now; prompt, fzf & Claude status line: new terminals (or exec zsh)\n' \
+        "$G" "$R" "$Bo" "${T[name]}" "$R" ;;
+  esac
+}
+
+# ── updates ─────────────────────────────────────────────────────────
+# $STATE/repo = the clone install.sh ran from · $STATE/version = the commit installed
+repo_dir() { local r; r=$(cat "$STATE/repo" 2>/dev/null) && [ -d "$r/.git" ] && printf '%s' "$r"; }
+
+# fetch, compare with the installed commit. 0 = update available, 1 = up to date, 2 = can't tell
+check_updates() {
+  local repo ver up
+  repo=$(repo_dir) && ver=$(cat "$STATE/version" 2>/dev/null) && [ -n "$ver" ] || return 2
+  touch "$STATE/last-check"
+  up=$(git -C "$repo" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) || return 2
+  GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=10" \
+    timeout 60 git -C "$repo" fetch --quiet "${up%%/*}" >/dev/null 2>&1 || return 2
+  UP_SHA=$(git -C "$repo" rev-parse "$up" 2>/dev/null) || return 2
+  local n; n=$(git -C "$repo" rev-list --count "$ver..$UP_SHA" 2>/dev/null) || return 2
+  if [ "$n" -gt 0 ]; then
+    { printf '%s\n' "$n"; git -C "$repo" log --no-merges --format='%s' -n 5 "$ver..$UP_SHA"; } > "$STATE/update-available.tmp" &&
+      mv -f "$STATE/update-available.tmp" "$STATE/update-available"
+    return 0
+  fi
+  rm -f "$STATE/update-available"; return 1
+}
+
+# run by wick.zsh once a day, in the background: check + one desktop notification per new version
+bgcheck() {
+  [ "${WICK_UPDATE_CHECK:-1}" = 1 ] || return 0
+  check_updates || return 0
+  [ "$(cat "$STATE/update-notified" 2>/dev/null)" = "$UP_SHA" ] && return 0
+  printf '%s\n' "$UP_SHA" > "$STATE/update-notified"
+  [ "${WICK_NOTIFY:-1}" = 1 ] && have notify-send || return 0
+  local n title body line
+  n=$(head -n1 "$STATE/update-available")
+  if [ "${WICK_LANG:-en}" = ka ]; then title="⬆ wick — განახლება"; body="$n ახალი ცვლილება:"
+  else title="⬆ wick update"; body="$n new change(s):"; fi
+  while IFS= read -r line; do body+=$'\n'"• $line"; done < <(tail -n +2 "$STATE/update-available" | head -n 3)
+  body+=$'\n\n'"wick update"
+  body=${body//&/"&amp;"}; body=${body//</"&lt;"}; body=${body//>/"&gt;"}
+  notify-send -a wick -i software-update-available -t 15000 "$title" "$body" 2>/dev/null
+}
+
+update() {
+  local repo old new
+  repo=$(repo_dir) || { echo "don't know where wick was installed from — run ./install.sh in your clone" >&2; return 1; }
+  old=$(cat "$STATE/version" 2>/dev/null)
+  printf '%s%s⬆  wick update%s  %s(%s)%s\n' "$P" "$Bo" "$R" "$D" "${repo/#$HOME/\~}" "$R"
+  if ! GIT_TERMINAL_PROMPT=0 git -C "$repo" pull --ff-only --quiet; then
+    printf '%s✗%s git pull failed (local changes or a diverged branch?) — sort it out in %s and re-run\n' "$Rd" "$R" "$repo" >&2
+    return 1
+  fi
+  new=$(git -C "$repo" rev-parse HEAD)
+  if [ "$old" = "$new" ]; then
+    rm -f "$STATE/update-available"
+    printf '%s✓%s already up to date (%s)\n' "$G" "$R" "${new:0:7}"; return 0
+  fi
+  if [ -n "$old" ] && git -C "$repo" cat-file -e "$old" 2>/dev/null; then
+    printf '\n%sWhat'"'"'s new:%s\n' "$Bo" "$R"
+    git -C "$repo" log --no-merges --format='  • %s' "$old..$new" | head -n 20
+  fi
+  printf '\n'
+  # last step, and exec: install.sh replaces this very script
+  exec "$repo/install.sh" --no-packages --no-font --lang "${WICK_LANG:-en}" </dev/null
+}
+
+version() {
+  local repo ver
+  repo=$(repo_dir); ver=$(cat "$STATE/version" 2>/dev/null)
+  if [ -n "$repo" ] && [ -n "$ver" ]; then
+    printf 'wick %s  %s(%s · %s)%s\n' "${ver:0:7}" "$D" \
+      "$(git -C "$repo" log -1 --format=%cd --date=short "$ver" 2>/dev/null)" "${repo/#$HOME/\~}" "$R"
+  else
+    echo "wick (version unknown — reinstall with ./install.sh)"
+  fi
+  check_updates; case $? in
+    0) printf '%s⬆ %s new update(s)%s — run: wick update\n' "$Y" "$(head -n1 "$STATE/update-available")" "$R" ;;
+    1) printf '%s✓ up to date%s\n' "$G" "$R" ;;
+    *) printf '%scould not check for updates (offline?)%s\n' "$D" "$R" ;;
+  esac
+}
+
+# ── notify-test ─────────────────────────────────────────────────────
+notify_test() {
+  local nt="$DEST/claude/notify.sh"
+  [ -x "$nt" ] || { echo "notify.sh not installed" >&2; return 1; }
+  printf '{"hook_event_name":"Stop","cwd":"%s","last_assistant_message":"This is a wick test notification ✨"}' "$PWD" |
+    WICK_NOTIFY_ALWAYS=1 WICK_NOTIFY=1 "$nt"
+  printf '%s✓%s sent — you should see a notification%s\n' "$G" "$R" "$( [ "${WICK_SOUND:-1}" = 1 ] && echo ' and hear a sound')"
+}
+
+# ── set ─────────────────────────────────────────────────────────────
+set_opt() {
+  [ $# -eq 2 ] || { echo "usage: wick set <key> <value>" >&2; keys; return 1; }
+  [ -f "$CFG" ] || { echo "no $CFG — run ./install.sh first" >&2; return 1; }
+  local key=$1 val=$2 var
+  case "$key" in
+    lang)          var=WICK_LANG ;;
+    greeting)      var=WICK_GREETING ;;
+    notify)        var=WICK_NOTIFY ;;
+    sound)         var=WICK_SOUND ;;
+    notify-always) var=WICK_NOTIFY_ALWAYS ;;
+    notify-idle)   var=WICK_NOTIFY_IDLE ;;
+    k8s)           var=WICK_SL_K8S ;;
+    cost)          var=WICK_SL_COST ;;
+    prod-guard)    var=WICK_PROD_GUARD ;;
+    dir-history)   var=WICK_DIRHIST ;;
+    update-check)  var=WICK_UPDATE_CHECK ;;
+    *) echo "unknown key: $key" >&2; keys; return 1 ;;
+  esac
+  if [ "$var" = WICK_LANG ]; then
+    [[ "$val" == en || "$val" == ka ]] || { echo "lang must be en or ka" >&2; return 1; }
+  else
+    case "$val" in
+      1|on|yes|true)   val=1 ;;
+      0|off|no|false)  val=0 ;;
+      *) echo "value must be on or off" >&2; return 1 ;;
+    esac
+  fi
+  if grep -q "^$var=" "$CFG"; then
+    sed -i "s/^$var=[^[:space:]#]*/$var=$val/" "$CFG"
+  else
+    printf '%s=%s\n' "$var" "$val" >> "$CFG"
+  fi
+  printf '%s✓%s %s=%s  %s(new terminals / next Claude refresh pick it up)%s\n' "$G" "$R" "$var" "$val" "$D" "$R"
+}
+keys() {
+  cat >&2 <<'EOF'
+keys:  lang en|ka · greeting on|off · notify on|off · sound on|off
+       notify-always on|off · notify-idle on|off · k8s on|off · cost on|off
+       prod-guard on|off · dir-history on|off · update-check on|off
+EOF
+}
+
+[ -f "$CFG" ] && . "$CFG"
+case "${1:-help}" in
+  doctor)              doctor ;;
+  preview)             preview ;;
+  bench)               bench ;;
+  theme|themes)        shift; theme "$@" ;;
+  update|upgrade)      update ;;
+  version|-v|--version) version ;;
+  _bgcheck)            bgcheck ;;
+  notify-test|notify)  notify_test ;;
+  set)                 shift; set_opt "$@" ;;
+  config|edit)         exec "${VISUAL:-${EDITOR:-nano}}" "$CFG" ;;
+  -h|--help|help)      usage ;;
+  *) echo "unknown command: $1" >&2; usage >&2; exit 1 ;;
+esac

@@ -1,0 +1,308 @@
+# ═════════════════════════ ✨ wick ═════════════════════════
+# Sourced from ~/.zshrc. Settings live in ~/.config/wick/config.sh
+[ -f "$HOME/.config/wick/config.sh" ] && source "$HOME/.config/wick/config.sh"
+[ -f "$HOME/.config/wick/theme.sh" ]  && source "$HOME/.config/wick/theme.sh"   # wick theme
+export PATH="$HOME/.local/bin:$PATH"
+
+# ── oh-my-zsh extras (only if oh-my-zsh is present) ─────────────────
+if (( $+functions[omz] )) && [[ -d "$ZSH/plugins" ]]; then
+  for _p in sudo extract colored-man-pages kubectl; do
+    [[ -f "$ZSH/plugins/$_p/$_p.plugin.zsh" ]] && source "$ZSH/plugins/$_p/$_p.plugin.zsh"
+  done
+  unset _p
+fi
+
+# ── modern replacements (each only if installed) ────────────────────
+if (( $+commands[eza] )); then
+  alias ls='eza --icons=auto --group-directories-first'
+  alias ll='eza -lh --icons=auto --group-directories-first --git'
+  alias la='eza -lah --icons=auto --group-directories-first --git'
+  alias lt='eza --tree --level=2 --icons=auto'
+fi
+if (( $+commands[bat] )); then
+  alias cat='bat --paging=never --style=plain'
+  export BAT_THEME="${BAT_THEME:-${WICK_BAT_THEME:-TwoDark}}"
+fi
+(( $+commands[btop] )) && alias top='btop'
+(( $+commands[fastfetch] )) && alias ff='fastfetch'
+alias please='sudo $(fc -ln -1)'
+
+# ── fzf: Ctrl+R history · Ctrl+T files · Alt+C cd ───────────────────
+if (( $+commands[fzf] )); then
+  (( $+commands[fd] )) && export FZF_DEFAULT_COMMAND='fd --type f --hidden --exclude .git' \
+                       && export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
+  export FZF_DEFAULT_OPTS="--height 50% --layout=reverse --border=rounded \
+ --color=${WICK_FZF_COLORS:-bg+:#313244,spinner:#f5e0dc,hl:#f38ba8,fg:#cdd6f4,header:#f38ba8,info:#cba6f7,pointer:#f5e0dc,marker:#b4befe,fg+:#cdd6f4,prompt:#cba6f7,hl+:#f38ba8,border:#89b4fa}"
+  (( $+commands[bat] )) && export FZF_CTRL_T_OPTS="--preview 'bat --color=always --style=numbers --line-range=:200 {}'"
+  # key bindings need the line editor; skip them in `zsh -i -c` (e.g. Claude Code's shell snapshot)
+  if [[ ! -o zle || ! -t 0 ]]; then
+    :
+  elif _fzf_init=$(fzf --zsh 2>/dev/null) && [[ -n $_fzf_init ]]; then
+    eval "$_fzf_init"
+  else
+    for _f in /usr/share/doc/fzf/examples/key-bindings.zsh /usr/share/doc/fzf/examples/completion.zsh; do
+      [[ -f $_f ]] && source $_f
+    done
+  fi
+  unset _f _fzf_init
+fi
+
+# ── zoxide: `z name` jumps to a frequently used dir ─────────────────
+(( $+commands[zoxide] )) && eval "$(zoxide init zsh)"
+
+# ── nvm, lazily: loading nvm.sh costs ~300ms per new terminal ───────
+# Only kicks in when ~/.zshrc does NOT source nvm.sh itself (remove those
+# lines to get the speed-up). `nvm` loads on first use; if there's no other
+# node on PATH, node/npm/npx load it too.
+if ! (( $+functions[nvm] )) && [[ -s ${NVM_DIR:-$HOME/.nvm}/nvm.sh ]]; then
+  export NVM_DIR=${NVM_DIR:-$HOME/.nvm}
+  function _wick_nvm_load {
+    unfunction nvm _wick_nvm_load 2>/dev/null
+    (( _wick_nvm_stubs )) && unfunction node npm npx corepack 2>/dev/null
+    unset _wick_nvm_stubs
+    source "$NVM_DIR/nvm.sh"
+    [[ -s $NVM_DIR/bash_completion ]] && source "$NVM_DIR/bash_completion"
+    (( $+functions[nvm] ))
+  }
+  function nvm { _wick_nvm_load && nvm "$@" }
+  if ! (( $+commands[node] )); then
+    typeset -g _wick_nvm_stubs=1
+    for _c in node npm npx corepack; do
+      eval "function $_c { _wick_nvm_load && $_c \"\$@\" }"
+    done
+    unset _c
+  fi
+fi
+
+# ── history ─────────────────────────────────────────────────────────
+HISTFILE=${HISTFILE:-$HOME/.zsh_history}   # zsh saves nothing without it
+HISTSIZE=100000; SAVEHIST=100000
+setopt HIST_IGNORE_ALL_DUPS HIST_IGNORE_SPACE HIST_REDUCE_BLANKS SHARE_HISTORY EXTENDED_HISTORY
+
+# ── completion (oh-my-zsh already runs compinit) ────────────────────
+if ! (( $+functions[compdef] )); then
+  autoload -Uz compinit && compinit -d "${XDG_CACHE_HOME:-$HOME/.cache}/zcompdump-$ZSH_VERSION"
+fi
+zstyle ':completion:*' menu select
+zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}'          # case-insensitive
+zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"
+zstyle ':completion:*:descriptions' format "%F{${WICK_C_mauve:-#cba6f7}}── %d ──%f"
+
+# ── keys: Ctrl+←/→ word jump, Home/End, Delete ──────────────────────
+bindkey '^[[1;5C' forward-word;       bindkey '^[[1;5D' backward-word
+bindkey '^[[H'    beginning-of-line;  bindkey '^[[F'    end-of-line
+bindkey '^[OH'    beginning-of-line;  bindkey '^[OF'    end-of-line
+bindkey '^[[3~'   delete-char
+
+# ── autosuggestions / syntax highlighting (if not loaded already) ───
+if ! (( $+functions[_zsh_autosuggest_start] )); then
+  [[ -f /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]] && \
+    source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+fi
+if [[ -z "$ZSH_HIGHLIGHT_VERSION" ]]; then
+  [[ -f /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] && \
+    source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+fi
+
+# ── Claude Code: tab title = 🤖 project ─────────────────────────────
+# Usage from your own wrappers:  _wick_claude <label> "$@"
+function _wick_claude {
+  local label=$1; shift
+  local name=${PWD:t}; [[ $PWD == $HOME ]] && name="~"
+  print -rn -- $'\e]0;'"🤖 ${name}${label:+ · $label}"$'\a'
+  CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1 command claude "$@"
+  local rc=$?
+  print -rn -- $'\e]0;'"${PWD/#$HOME/~}"$'\a'
+  return $rc
+}
+# (an existing `alias claude=…` of yours wins — use _wick_claude in it if you like)
+(( $+aliases[claude] )) || function claude { _wick_claude "" "$@" }
+
+# ── current kube context, read straight from kubeconfig (kubectl is slow) ─
+function _wick_kctx {
+  local f
+  for f in ${(s.:.)${KUBECONFIG:-$HOME/.kube/config}}; do
+    [[ -f $f ]] || continue
+    f=$(sed -n 's/^current-context:[[:space:]]*//p' $f 2>/dev/null | head -n1 | tr -d "\"'[:cntrl:]")
+    [[ -n $f ]] && { print -r -- $f; return }
+  done
+}
+
+# "arn:aws:eks:us-east-1:123:cluster/shop-prod" → "shop-prod"
+function _wick_kname { print -r -- ${1##arn:aws*:cluster/} }
+: ${WICK_PROD_PATTERN:='prod|prd|production|live'}
+function _wick_is_prod { [[ -n $1 && ${(L)1} =~ ($WICK_PROD_PATTERN) ]] }
+
+# ── 🛡️ prod guard: mutating kubectl / helm on a prod context asks first ─
+# (interactive shells only — scripts are never blocked; --dry-run skips it)
+function _wick_guard {
+  [[ ${WICK_PROD_GUARD:-1} == 1 && -t 0 && -t 2 ]] || return 0
+  local tool=$1; shift
+  local -a args=("$@") words; local a ctx="" kcfg="" skip=0 i
+  for (( i = 1; i <= $#args; i++ )); do
+    a=${args[i]}
+    if (( skip )); then skip=0; continue; fi
+    case $a in
+      --dry-run|--dry-run=*) return 0 ;;
+      --context=*|--kube-context=*) ctx=${a#*=} ;;
+      --context|--kube-context) ctx=${args[i+1]}; skip=1 ;;
+      --kubeconfig=*) kcfg=${a#*=} ;;
+      --kubeconfig) kcfg=${args[i+1]}; skip=1 ;;
+      -n|--namespace|-l|--selector|-o|--output|-f|--filename|-c|--container|-s|--server|--cluster|--user|--token|--as|--values|--set|--version|--timeout|--repo) skip=1 ;;
+      -*) ;;
+      *) words+=($a) ;;
+    esac
+  done
+  local verb=${words[1]-} risky=0
+  if [[ $tool == kubectl ]]; then
+    case $verb in
+      apply|create|delete|replace|patch|edit|scale|drain|cordon|uncordon|taint|label|annotate|set|expose|autoscale) risky=1 ;;
+      rollout) [[ ${words[2]-} == (restart|undo|pause|resume) ]] && risky=1 ;;
+    esac
+  else
+    [[ $verb == (install|upgrade|uninstall|delete|rollback) ]] && risky=1
+  fi
+  (( risky )) || return 0
+  [[ -n $ctx ]] || ctx=$(KUBECONFIG=${kcfg:-$KUBECONFIG} _wick_kctx)
+  _wick_is_prod "$ctx" || return 0
+  print -nu2 -P "%F{${WICK_C_red:-#f38ba8}}%B🔥 PRODUCTION%b%f  %F{${WICK_C_sapphire:-#74c7ec}}☸ "
+  print -nru2 -- "$(_wick_kname $ctx)"
+  print -u2 -P "%f"
+  print -ru2 -- "   $tool ${(j: :)${(@q-)args}}"
+  local ans; read -r "ans?   continue? [y/N] " </dev/tty
+  [[ $ans == (y|Y|yes|YES|კი|ki) ]] || { print -u2 -P "   %F{${WICK_C_overlay1:-#6c7086}}cancelled%f"; return 1 }
+}
+(( $+commands[kubectl] && ! $+functions[kubectl] )) && function kubectl { _wick_guard kubectl "$@" && command kubectl "$@" }
+(( $+commands[helm] && ! $+functions[helm] ))       && function helm    { _wick_guard helm "$@" && command helm "$@" }
+
+# ── 📍 here: what did I run in this directory? (Alt+R picks one) ─────
+# Every command is logged with its directory (one print, no fork) to:
+typeset -g _WICK_DIRHIST=${XDG_DATA_HOME:-$HOME/.local/share}/wick/dirhist
+zmodload -F zsh/datetime p:EPOCHSECONDS 2>/dev/null
+if [[ ${WICK_DIRHIST:-1} == 1 ]]; then
+  [[ -e $_WICK_DIRHIST ]] || { mkdir -p ${_WICK_DIRHIST:h} && ( umask 077; : >> $_WICK_DIRHIST ) } 2>/dev/null
+  () { local -a big=( $_WICK_DIRHIST(N.Lk+4096) )      # > 4 MB → keep the newest 20k
+       (( $#big )) && tail -n 20000 $_WICK_DIRHIST > $_WICK_DIRHIST.tmp && mv -f $_WICK_DIRHIST.tmp $_WICK_DIRHIST }
+  function _wick_dirhist_log {
+    [[ $1 == [[:space:]]* || -z ${1//[[:space:]]/} ]] && return   # " cmd" stays private, like history
+    [[ $1 == (here|exit|clear|pwd)(| *) ]] && return                # noise
+    print -r -- "${EPOCHSECONDS}"$'\t'"$PWD"$'\t'"${1//$'\n'/ }" >> $_WICK_DIRHIST 2>/dev/null
+  }
+  autoload -Uz add-zsh-hook && add-zsh-hook preexec _wick_dirhist_log
+fi
+# here [-r] [N]   newest first, no duplicates; -r includes subdirectories
+function here {
+  local rec=0 n=20; [[ $1 == -r ]] && { rec=1; shift }; [[ $1 == <-> ]] && n=$1
+  [[ -s $_WICK_DIRHIST ]] || { print -u2 "no directory history yet"; return 1 }
+  tac $_WICK_DIRHIST | D=$PWD R=$rec awk -F'\t' '
+    BEGIN { d = ENVIRON["D"]; r = ENVIRON["R"] }
+    ($2 == d || (r == 1 && index($2, (d == "/" ? d : d "/")) == 1)) && !seen[$3]++ { print $3 }' | head -n $n
+}
+function _wick_here_widget {
+  local pick
+  if (( $+commands[fzf] )); then
+    pick=$(here 200 2>/dev/null | fzf --height 40% --layout=reverse --border=rounded \
+             --prompt "📍 ${PWD/#$HOME/~} ❯ " --query "$LBUFFER" --no-sort)
+  else
+    zle -M "$(here 10 2>&1)"; return
+  fi
+  [[ -n $pick ]] && BUFFER=$pick && CURSOR=$#BUFFER
+  zle reset-prompt
+}
+
+# ── 🤖 ai: describe it in words → get the command on your prompt line ─
+# `ai list the 10 biggest files here`  or type the words and press Alt+E.
+# Nothing runs by itself: the command is put on the line for you to check.
+function _wick_ai_ask {
+  (( $+commands[claude] )) || { print -u2 "ai needs Claude Code (claude) installed"; return 1 }
+  local sys="You turn a request into ONE shell command for zsh on ${OSTYPE} (cwd: ${PWD}). \
+Reply with ONLY the command — no explanation, no markdown, no code fences. \
+The request may be in any language. Prefer safe, read-only forms when it is ambiguous."
+  local out
+  out=$(WICK_QUIET=1 CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1 command claude -p --model "${WICK_AI_MODEL:-haiku}" \
+          --tools "" --no-session-persistence --system-prompt "$sys" "$*" 2>/dev/null </dev/null) || return 1
+  out=${(F)${(f)out}:#\`\`\`*}                      # drop ``` fence lines
+  out=${${out##[[:space:]]#}%%[[:space:]]#}
+  [[ -n $out ]] && print -r -- "$out"
+}
+function ai {
+  [[ $# -gt 0 ]] || { print -u2 "usage: ai <what you want to do>"; return 1 }
+  print -nu2 -P "%F{${WICK_C_overlay1:-#6c7086}}🤖 thinking…%f\r"
+  local cmd; cmd=$(_wick_ai_ask "$@"); print -nu2 $'\e[2K'
+  [[ -n $cmd ]] || { print -u2 -P "%F{${WICK_C_red:-#f38ba8}}no answer%f"; return 1 }
+  print -z -- "$cmd"                                 # lands on your next prompt line
+}
+function _wick_ai_widget {
+  [[ -n ${BUFFER//[[:space:]]/} ]] || return
+  zle -M "🤖 thinking…"; zle -R
+  local cmd; cmd=$(_wick_ai_ask "$BUFFER")
+  if [[ -n $cmd ]]; then BUFFER=$cmd; CURSOR=$#BUFFER; zle -M ""; else zle -M "🤖 no answer"; fi
+}
+if [[ -o zle ]]; then
+  zle -N _wick_here_widget; bindkey '^[r' _wick_here_widget   # Alt+R
+  zle -N _wick_ai_widget;   bindkey '^[e' _wick_ai_widget     # Alt+E
+fi
+
+# ── prompt ──────────────────────────────────────────────────────────
+# OS icon worked out once here, so starship doesn't read /etc/os-release on every prompt
+if [[ -z $WICK_OS_ICON ]]; then
+  () { local id=""; [[ -r /etc/os-release ]] && id=${${${(M)${(f)"$(</etc/os-release)"}:#ID=*}#ID=}//\"/}
+    case $OSTYPE:$id in
+      darwin*)        WICK_OS_ICON=$'\uf179' ;;
+      *:ubuntu)       WICK_OS_ICON=$'\uf31b' ;;
+      *:debian)       WICK_OS_ICON=$'\uf306' ;;
+      *:fedora)       WICK_OS_ICON=$'\uf30a' ;;
+      *:arch)         WICK_OS_ICON=$'\uf303' ;;
+      *:linuxmint)    WICK_OS_ICON=$'\uf30e' ;;
+      *:pop)          WICK_OS_ICON=$'\uf32a' ;;
+      *)              WICK_OS_ICON=$'\uf17c' ;;
+    esac }
+  export WICK_OS_ICON
+fi
+export WICK_PROD_PATTERN
+(( $+commands[starship] )) && eval "$(starship init zsh)"
+
+# ── one-line greeting (disable: WICK_GREETING=0 in config.sh) ───────
+if [[ -o interactive && -t 1 && "${WICK_GREETING:-1}" == 1 && -z "$TMUX" && "$TERM_PROGRAM" != "vscode" ]]; then
+  () {
+    local h=$(date +%H) g k8s
+    if [[ "$WICK_LANG" == ka ]]; then
+      if   (( h < 12 )); then g="☀️  დილა მშვიდობისა"
+      elif (( h < 18 )); then g="🌤️  გამარჯობა"
+      else                    g="🌙 საღამო მშვიდობისა"; fi
+    else
+      if   (( h < 12 )); then g="☀️  Good morning"
+      elif (( h < 18 )); then g="🌤️  Good afternoon"
+      else                    g="🌙 Good evening"; fi
+    fi
+    local line="%F{${WICK_C_mauve:-#cba6f7}}${g}, %B${USER//\%/%%}%b%f  %F{${WICK_C_overlay1:-#6c7086}}·%f  %F{${WICK_C_blue:-#89b4fa}}$(date '+%H:%M')%f"
+    k8s=$(_wick_kctx)
+    print -nP "$line"
+    # the context name comes from kubeconfig: print it raw (no %-escapes, no $(…) via PROMPT_SUBST)
+    if [[ -n $k8s ]]; then
+      if _wick_is_prod $k8s; then print -nP "  %F{${WICK_C_overlay1:-#6c7086}}·%f  %F{${WICK_C_red:-#f38ba8}}%B🔥 ☸ "
+      else print -nP "  %F{${WICK_C_overlay1:-#6c7086}}·%f  %F{${WICK_C_sapphire:-#74c7ec}}☸ "; fi
+      print -rn -- "$(_wick_kname $k8s)"; print -nP "%b%f"
+    fi
+    print
+  }
+fi
+
+# ── ⬆ updates: checked once a day in the background (WICK_UPDATE_CHECK=0 to stop) ─
+# Startup cost: one file-time lookup. The check itself (git fetch) runs detached.
+if [[ -o interactive && ${WICK_UPDATE_CHECK:-1} == 1 && -f $HOME/.config/wick/state/repo ]]; then
+  () {
+    local st=$HOME/.config/wick/state tg=$HOME/.config/wick/bin/wick
+    local -a fresh=( $st/last-check(Nmh-24) )
+    (( $#fresh )) || [[ ! -x $tg ]] || { $tg _bgcheck >/dev/null 2>&1 </dev/null &! }
+    if [[ -t 1 && -s $st/update-available ]]; then
+      local n=${${(f)"$(<$st/update-available)"}[1]}
+      [[ $n == <-> ]] || return
+      if [[ $WICK_LANG == ka ]]; then
+        print -P "%F{${WICK_C_yellow:-#f9e2af}}⬆ wick:%f $n ახალი განახლება — %F{${WICK_C_green:-#a6e3a1}}wick update%f"
+      else
+        print -P "%F{${WICK_C_yellow:-#f9e2af}}⬆ wick:%f $n new update(s) — run %F{${WICK_C_green:-#a6e3a1}}wick update%f"
+      fi
+    fi
+  }
+fi
