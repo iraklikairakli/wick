@@ -88,7 +88,8 @@ fi
 # ── 2. Nerd Font with Georgian glyphs ───────────────────────────────
 if [ "$DO_FONT" = 1 ]; then
   step "Font (DejaVu Sans Mono Nerd Font — includes Georgian + icons)"
-  if fc-list 2>/dev/null | grep -q "DejaVuSansM Nerd Font Mono"; then
+  # (no `cmd | grep -q` under pipefail: grep quits early, cmd gets SIGPIPE, the test fails)
+  if grep -q "DejaVuSansM Nerd Font Mono" <<<"$(fc-list 2>/dev/null)"; then
     ok "already installed"
   else
     fdir="$HOME/.local/share/fonts/wick"
@@ -179,7 +180,7 @@ fi
 # ── 4. GNOME Terminal profile ───────────────────────────────────────
 if [ "$DO_GNOME" = 1 ]; then
   step "GNOME Terminal (Catppuccin Mocha profile)"
-  if have gsettings && have dconf && gsettings list-schemas 2>/dev/null | grep -qx org.gnome.Terminal.ProfilesList; then
+  if have gsettings && have dconf && grep -qx org.gnome.Terminal.ProfilesList <<<"$(gsettings list-schemas 2>/dev/null)"; then
     base=/org/gnome/terminal/legacy/profiles:
     verb=updated
     if [ -f "$STATE/gnome-profile-id" ]; then
