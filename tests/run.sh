@@ -155,7 +155,7 @@ has "Stop → title with project" "$n" "✅ Claude is done · proj"
 has "body = first line of last reply, markdown stripped" "$n" "Done — fixed foo &amp; &lt;bar&gt;"
 hasnt "…not the second line" "$n" "second line"
 has "Stop → normal urgency" "$n" "normal"
-[ -f "$SANDBOX/played" ] && ok "sound played" || no "sound played"
+if [ -f /usr/share/sounds/freedesktop/stereo/complete.oga ]; then [ -f "$SANDBOX/played" ] && ok "sound played" || no "sound played"; fi
 
 run_nt "{\"hook_event_name\":\"Stop\",\"cwd\":\"$HOME\"}"
 has "no transcript → default body" "$(notified)" "Your answer is ready"
@@ -423,7 +423,7 @@ grep -q '^palette = "dracula"' "$HOME/.config/starship.toml" && ok "starship pal
 grep -q '^palette = "dracula"' "$HOME/.config/wick/state/starship.installed.toml" && ok "…installed copy too (no false 'you edited it')" || no "installed copy palette"
 grep -q '^WICK_THEME=dracula' "$C" && ok "config.sh remembers the theme" || no "config.sh theme"
 has "status line uses theme colors" "$("$HOME/.config/wick/claude/statusline.sh" <<<'{"model":{"display_name":"X"}}')" "189;147;249"
-out=$(zsh -i -c 'print -r -- $FZF_DEFAULT_OPTS' 2>&1); has "fzf uses theme colors" "$out" "border:#8be9fd"
+if command -v fzf >/dev/null; then out=$(zsh -i -c 'print -r -- $FZF_DEFAULT_OPTS' 2>&1); has "fzf uses theme colors" "$out" "border:#8be9fd"; fi
 out=$("$TG" theme nope 2>&1); [ $? -ne 0 ] && ok "unknown theme rejected" || no "unknown theme accepted"
 out=$("$TG" theme _preview nord | strip); has "theme preview renders" "$out" "Nord"
 log=$(inst); grep -q '^palette = "dracula"' "$HOME/.config/starship.toml" && ok "reinstall keeps your theme" || no "reinstall lost the theme"
@@ -626,6 +626,48 @@ echo "local edit" >> "$U/src/README.md"
 out=$("$UTG" update 2>&1 | strip); rc=$?
 has "update refuses over local changes" "$out" "git pull failed"
 git -C "$U/src" checkout -q README.md
+
+# the notification's [Update now] button (notify-send with --action)
+cp "$SANDBOX/bin/notify-send" "$SANDBOX/notify-send.plain"
+cat > "$SANDBOX/bin/notify-send" <<EOF2
+#!/bin/sh
+[ "\$1" = --help ] && { echo "  -A, --action=[NAME=]Text"; exit 0; }
+printf '%s\n' "\$@" >> "$SANDBOX/notified"
+case " \$* " in *" -A "*) cat "$SANDBOX/click" 2>/dev/null ;; esac
+EOF2
+chmod +x "$SANDBOX/bin/notify-send"
+push_commit() { ( cd "$U/dev" && git pull -q && echo "# $1" >> README.md && git -c user.name=t -c user.email=t@t commit -qam "$1" && git push -q ); }
+push_commit "Second feature"; echo later > "$SANDBOX/click"; rm -f "$SANDBOX/notified"
+before=$(cat "$ST/version"); "$UTG" _bgcheck
+has "button: notification offers Update now" "$(notified)" "update=Update now"
+eq "button: 'Later' changes nothing" "$(cat "$ST/version")" "$before"
+push_commit "Third feature"; echo update > "$SANDBOX/click"; rm -f "$SANDBOX/notified"
+"$UTG" _bgcheck
+eq "button: 'Update now' updates" "$(cat "$ST/version")" "$(git -C "$U/dev" rev-parse HEAD)"
+has "…then says it's done" "$(notified)" "wick updated"
+[ ! -e "$ST/update.lock" ] && ok "…and releases the lock" || no "update.lock left behind"
+"$UTG" set auto-update on >/dev/null; push_commit "Fourth feature"; : > "$SANDBOX/click"; rm -f "$SANDBOX/notified"
+"$UTG" _bgcheck
+eq "auto-update: no click needed" "$(cat "$ST/version")" "$(git -C "$U/dev" rev-parse HEAD)"
+has "auto-update: tells you after" "$(notified)" "wick updated"
+"$UTG" set auto-update off >/dev/null
+echo "local edit" >> "$U/src/README.md"; push_commit "Fifth feature"; echo update > "$SANDBOX/click"; rm -f "$SANDBOX/notified"
+"$UTG" _bgcheck
+has "button: a failed update is reported" "$(notified)" "update failed"
+git -C "$U/src" checkout -q README.md
+cp "$SANDBOX/notify-send.plain" "$SANDBOX/bin/notify-send"
+
+# releases: once there are v* tags, users get the newest release — not every commit
+"$UTG" update >/dev/null 2>&1
+push_commit "Release feature"; ( cd "$U/dev" && git tag v9.9.9 && git push -q origin v9.9.9 )
+push_commit "Unreleased work in progress"
+rm -f "$ST/update-notified" "$SANDBOX/notified"; "$UTG" _bgcheck
+eq "release: update points at the tag" "$(cat "$ST/update-version" 2>/dev/null)" "v9.9.9"
+has "release: notification names the version" "$(notified)" "wick v9.9.9 update"
+out=$(TERM=xterm-256color script -qec 'zsh -i -c true' /dev/null 2>&1 | strip); has "release: banner names the version" "$out" "⬆ wick v9.9.9:"
+out=$("$UTG" update 2>&1 | strip); has "release: what's new in v9.9.9" "$out" "What's new in v9.9.9"
+eq "release: installs the tag, not main's tip" "$(cat "$ST/version")" "$(git -C "$U/dev" rev-parse 'v9.9.9^{commit}')"
+out=$("$UTG" version 2>&1 | strip); has "release: version shows VERSION" "$out" "wick $(cat "$REPO/VERSION")"; has "…and up to date" "$out" "up to date"
 "$U/src/uninstall.sh" >/dev/null 2>&1
 
 # ════════════════════════════════════════════════════════════════════

@@ -1,0 +1,39 @@
+name: Release
+# Push a tag like v1.2.0 → a GitHub Release with notes from CHANGELOG.md,
+# a source tarball, and the Docker image on ghcr.io.
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+  packages: write
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check that VERSION matches the tag
+        run: test "v$(cat VERSION)" = "$GITHUB_REF_NAME"
+      - name: Release notes from CHANGELOG.md
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          awk -v v="$v" '/^## \[/ { p = index($0, "[" v "]") > 0; next } p' CHANGELOG.md > notes.md
+          printf '\n---\n**Install:** `git clone https://github.com/%s.git && cd wick && ./install.sh`\n' "$GITHUB_REPOSITORY" >> notes.md
+          printf '**Try it in Docker:** `docker run -it --rm ghcr.io/%s:%s`\n' "$GITHUB_REPOSITORY" "$v" >> notes.md
+          cat notes.md
+      - name: Source tarball
+        run: git archive --format=tar.gz --prefix="wick-$GITHUB_REF_NAME/" -o "wick-$GITHUB_REF_NAME.tar.gz" HEAD
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --title "wick $GITHUB_REF_NAME" --notes-file notes.md "wick-$GITHUB_REF_NAME.tar.gz"
+      - name: Docker image → ghcr.io
+        run: |
+          img=ghcr.io/${GITHUB_REPOSITORY,,}
+          v=${GITHUB_REF_NAME#v}
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker build -t "$img:$v" -t "$img:latest" .
+          docker push "$img:$v"
+          docker push "$img:latest"

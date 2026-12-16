@@ -258,21 +258,34 @@ theme() {
 repo_dir() { local r; r=$(cat "$STATE/repo" 2>/dev/null) && [ -d "$r/.git" ] && printf '%s' "$r"; }
 
 # fetch, compare with the installed commit. 0 = update available, 1 = up to date, 2 = can't tell
-check_updates() {
-  local repo ver up
-  repo=$(repo_dir) && ver=$(cat "$STATE/version" 2>/dev/null) && [ -n "$ver" ] || return 2
-  touch "$STATE/last-check"
+# fetch, then pick what "newest" means: the latest release tag (v1.2.3) on the
+# branch you track — or the branch itself while there are no releases yet.
+# Sets UP_SHA (commit to update to) and UP_LABEL (e.g. v1.2.0, or "")
+fetch_target() {
+  local repo=$1 up tag
   up=$(git -C "$repo" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) || return 2
   GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=10" \
-    timeout 60 git -C "$repo" fetch --quiet "${up%%/*}" >/dev/null 2>&1 || return 2
-  UP_SHA=$(git -C "$repo" rev-parse "$up" 2>/dev/null) || return 2
+    timeout 60 git -C "$repo" fetch --quiet --tags "${up%%/*}" >/dev/null 2>&1 || return 2
+  tag=$(git -C "$repo" tag -l 'v[0-9]*' --sort=-v:refname --merged "$up" 2>/dev/null | head -n1)
+  if [ -n "$tag" ]; then UP_LABEL=$tag; UP_SHA=$(git -C "$repo" rev-parse "$tag^{commit}" 2>/dev/null)
+  else UP_LABEL=""; UP_SHA=$(git -C "$repo" rev-parse "$up" 2>/dev/null); fi
+  [ -n "$UP_SHA" ]
+}
+
+# 0 = update available, 1 = up to date, 2 = can't tell
+check_updates() {
+  local repo ver
+  repo=$(repo_dir) && ver=$(cat "$STATE/version" 2>/dev/null) && [ -n "$ver" ] || return 2
+  touch "$STATE/last-check"
+  fetch_target "$repo" || return 2
   local n; n=$(git -C "$repo" rev-list --count "$ver..$UP_SHA" 2>/dev/null) || return 2
   if [ "$n" -gt 0 ]; then
     { printf '%s\n' "$n"; git -C "$repo" log --no-merges --format='%s' -n 5 "$ver..$UP_SHA"; } > "$STATE/update-available.tmp" &&
       mv -f "$STATE/update-available.tmp" "$STATE/update-available"
+    printf '%s\n' "$UP_LABEL" > "$STATE/update-version"
     return 0
   fi
-  rm -f "$STATE/update-available"; return 1
+  rm -f "$STATE/update-available" "$STATE/update-version"; return 1
 }
 
 # run by wick.zsh once a day, in the background: check + one desktop notification per new version
@@ -281,15 +294,44 @@ bgcheck() {
   check_updates || return 0
   [ "$(cat "$STATE/update-notified" 2>/dev/null)" = "$UP_SHA" ] && return 0
   printf '%s\n' "$UP_SHA" > "$STATE/update-notified"
+  if [ "${WICK_AUTO_UPDATE:-0}" = 1 ]; then bg_update; return; fi
   [ "${WICK_NOTIFY:-1}" = 1 ] && have notify-send || return 0
-  local n title body line
+  local n title body line now later act
   n=$(head -n1 "$STATE/update-available")
-  if [ "${WICK_LANG:-en}" = ka ]; then title="⬆ wick — განახლება"; body="$n ახალი ცვლილება:"
-  else title="⬆ wick update"; body="$n new change(s):"; fi
+  if [ "${WICK_LANG:-en}" = ka ]; then
+    title="⬆ wick ${UP_LABEL:-—} განახლება"; body="$n ახალი ცვლილება:"; now="განახლება"; later="მოგვიანებით"
+  else
+    title="⬆ wick ${UP_LABEL:+$UP_LABEL }update"; body="$n new change(s):"; now="Update now"; later="Later"
+  fi
   while IFS= read -r line; do body+=$'\n'"• $line"; done < <(tail -n +2 "$STATE/update-available" | head -n 3)
-  body+=$'\n\n'"wick update"
   body=${body//&/"&amp;"}; body=${body//</"&lt;"}; body=${body//>/"&gt;"}
-  notify-send -a wick -i software-update-available -t 15000 "$title" "$body" 2>/dev/null
+  if notify-send --help 2>/dev/null | grep -q -- '--action'; then
+    # buttons: notify-send waits and prints the clicked action (we're detached, so waiting is free)
+    act=$(timeout 6h notify-send -a wick -i software-update-available -A update="$now" -A later="$later" \
+            "$title" "$body" 2>/dev/null)
+    [ "$act" = update ] && bg_update
+  else
+    notify-send -a wick -i software-update-available -t 15000 "$title" "$body"$'\n\n'"wick update" 2>/dev/null
+  fi
+}
+
+# update without a terminal (the notification button / auto-update), then say how it went
+bg_update() {
+  mkdir "$STATE/update.lock" 2>/dev/null || return 0      # one at a time
+  local ok=0 ver title body
+  "$DEST/bin/wick" update > "$STATE/update.log" 2>&1 && ok=1
+  rmdir "$STATE/update.lock" 2>/dev/null
+  have notify-send && [ "${WICK_NOTIFY:-1}" = 1 ] || return 0
+  ver=$(cut -c1-7 "$STATE/version" 2>/dev/null)
+  if [ "$ok" = 1 ]; then
+    if [ "${WICK_LANG:-en}" = ka ]; then title="✅ wick განახლდა ($ver)"; body="გახსენი ახალი ტერმინალი"
+    else title="✅ wick updated ($ver)"; body="Open a new terminal to use it"; fi
+    notify-send -a wick -i software-update-available -t 10000 "$title" "$body" 2>/dev/null
+  else
+    if [ "${WICK_LANG:-en}" = ka ]; then title="⚠ wick ვერ განახლდა"; body="გაუშვი ტერმინალში: wick update"
+    else title="⚠ wick update failed"; body="Run in a terminal: wick update  (log: ~/.config/wick/state/update.log)"; fi
+    notify-send -a wick -i dialog-warning -u critical "$title" "$body" 2>/dev/null
+  fi
 }
 
 update() {
@@ -297,17 +339,20 @@ update() {
   repo=$(repo_dir) || { echo "don't know where wick was installed from — run ./install.sh in your clone" >&2; return 1; }
   old=$(cat "$STATE/version" 2>/dev/null)
   printf '%s%s⬆  wick update%s  %s(%s)%s\n' "$P" "$Bo" "$R" "$D" "${repo/#$HOME/\~}" "$R"
-  if ! GIT_TERMINAL_PROMPT=0 git -C "$repo" pull --ff-only --quiet; then
-    printf '%s✗%s git pull failed (local changes or a diverged branch?) — sort it out in %s and re-run\n' "$Rd" "$R" "$repo" >&2
+  if ! fetch_target "$repo"; then
+    printf '%s✗%s could not reach the repository (offline?)\n' "$Rd" "$R" >&2; return 1
+  fi
+  if ! git -C "$repo" merge --ff-only --quiet "$UP_SHA" >/dev/null 2>&1; then
+    printf '%s✗%s git pull failed: can'"'"'t fast-forward (local changes or a diverged branch?) — sort it out in %s and re-run\n' "$Rd" "$R" "$repo" >&2
     return 1
   fi
   new=$(git -C "$repo" rev-parse HEAD)
-  if [ "$old" = "$new" ]; then
-    rm -f "$STATE/update-available"
+  if [ "$old" = "$new" ] || git -C "$repo" merge-base --is-ancestor "$new" "$old" 2>/dev/null; then
+    rm -f "$STATE/update-available" "$STATE/update-version"
     printf '%s✓%s already up to date (%s)\n' "$G" "$R" "${new:0:7}"; return 0
   fi
   if [ -n "$old" ] && git -C "$repo" cat-file -e "$old" 2>/dev/null; then
-    printf '\n%sWhat'"'"'s new:%s\n' "$Bo" "$R"
+    printf '\n%sWhat'"'"'s new%s:%s\n' "$Bo" "${UP_LABEL:+ in $UP_LABEL}" "$R"
     git -C "$repo" log --no-merges --format='  • %s' "$old..$new" | head -n 20
   fi
   printf '\n'
@@ -319,13 +364,13 @@ version() {
   local repo ver
   repo=$(repo_dir); ver=$(cat "$STATE/version" 2>/dev/null)
   if [ -n "$repo" ] && [ -n "$ver" ]; then
-    printf 'wick %s  %s(%s · %s)%s\n' "${ver:0:7}" "$D" \
+    printf 'wick %s  %s(%s · %s · %s)%s\n' "$(git -C "$repo" show "$ver:VERSION" 2>/dev/null || cat "$repo/VERSION" 2>/dev/null || echo "?")" "$D" "${ver:0:7}" \
       "$(git -C "$repo" log -1 --format=%cd --date=short "$ver" 2>/dev/null)" "${repo/#$HOME/\~}" "$R"
   else
     echo "wick (version unknown — reinstall with ./install.sh)"
   fi
   check_updates; case $? in
-    0) printf '%s⬆ %s new update(s)%s — run: wick update\n' "$Y" "$(head -n1 "$STATE/update-available")" "$R" ;;
+    0) printf '%s⬆ %s%s new change(s)%s — run: wick update\n' "$Y" "${UP_LABEL:+$UP_LABEL: }" "$(head -n1 "$STATE/update-available")" "$R" ;;
     1) printf '%s✓ up to date%s\n' "$G" "$R" ;;
     *) printf '%scould not check for updates (offline?)%s\n' "$D" "$R" ;;
   esac
@@ -357,6 +402,7 @@ set_opt() {
     prod-guard)    var=WICK_PROD_GUARD ;;
     dir-history)   var=WICK_DIRHIST ;;
     update-check)  var=WICK_UPDATE_CHECK ;;
+    auto-update)   var=WICK_AUTO_UPDATE ;;
     ai)            var=WICK_AI ;;
     ai-model)      var=WICK_AI_MODEL ;;
     *) echo "unknown key: $key" >&2; keys; return 1 ;;
@@ -386,7 +432,7 @@ keys() {
   cat >&2 <<'EOF'
 keys:  lang en|ka · greeting on|off · notify on|off · sound on|off
        notify-always on|off · notify-idle on|off · k8s on|off · cost on|off
-       prod-guard on|off · dir-history on|off · update-check on|off
+       prod-guard on|off · dir-history on|off · update-check on|off · auto-update on|off
        ai claude|codex · ai-model <name>|default   (e.g. ai-model sonnet)
 EOF
 }
@@ -405,4 +451,4 @@ case "${1:-help}" in
   config|edit)         exec "${VISUAL:-${EDITOR:-nano}}" "$CFG" ;;
   -h|--help|help)      usage ;;
   *) echo "unknown command: $1" >&2; usage >&2; exit 1 ;;
-esac
+esac; exit $?   # same line: bash has parsed it all before an update replaces this file

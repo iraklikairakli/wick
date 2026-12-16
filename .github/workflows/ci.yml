@@ -1,0 +1,25 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh jq shellcheck fzf sound-theme-freedesktop
+      - name: shellcheck
+        run: shellcheck -S error install.sh uninstall.sh bin/wick claude/*.sh
+      - name: Tests
+        run: tests/run.sh
+  docker:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install on a clean Ubuntu (the real installer, packages included)
+        run: |
+          docker build -t wick:ci .
+          docker run --rm -t wick:ci zsh -i -c 'wick doctor' | tee doctor.txt
+          grep -q "All essentials OK" doctor.txt

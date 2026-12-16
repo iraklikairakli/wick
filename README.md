@@ -1,5 +1,9 @@
 # 🕯️ wick
 
+[![CI](https://github.com/iraklikairakli/wick/actions/workflows/ci.yml/badge.svg)](https://github.com/iraklikairakli/wick/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/iraklikairakli/wick?color=cba6f7)](https://github.com/iraklikairakli/wick/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-89b4fa)](LICENSE)
+
 **A fast, good-looking terminal for people who live in zsh, Kubernetes, Claude Code and Codex.**
 One command to install, one command to undo.
 
@@ -26,6 +30,12 @@ cd wick
 ```
 
 Then open a new terminal window and restart Claude Code or Codex. To check the setup, run `wick doctor`.
+
+**Try it first, without installing anything:**
+
+```bash
+docker run -it --rm ghcr.io/iraklikairakli/wick
+```
 
 | Option | Effect |
 |---|---|
@@ -64,7 +74,7 @@ Running `./install.sh` again is safe. It updates files without duplicating anyth
 |---|---|
 | **`here`** | The commands you ran in this directory, newest first. `here -r` includes subdirectories, and **Alt+R** opens them in fzf. |
 | **`ai`** | `ai find the 5 biggest files here` puts the command on your prompt line; it runs only when you press Enter. You can also type the request and press **Alt+E**. Any language works. By default it uses Claude Code with `haiku` (fast and cheap); `wick set ai codex` switches to Codex, and `wick set ai-model sonnet` picks another model. The model is shown while it thinks. |
-| **Update notifications** | Once a day wick checks its repository in the background. When there is a new version you get one desktop notification listing what changed. `wick update` installs it. |
+| **Updates** | Once a day wick checks for a new [release](https://github.com/iraklikairakli/wick/releases) in the background. When one is out you get a desktop notification with **Update now** and **Later** buttons, listing what changed. `wick set auto-update on` installs releases by itself, and `wick update` works from the terminal. |
 
 ### Claude Code and Codex
 
@@ -121,7 +131,8 @@ WICK_SL_K8S=1                 # Kubernetes context in the Claude status line
 WICK_SL_COST=1                # estimated cost in the Claude status line
 WICK_PROD_GUARD=1             # confirm mutating kubectl/helm on production
 WICK_DIRHIST=1                # remember commands per directory (here, Alt+R)
-WICK_UPDATE_CHECK=1           # daily background update check
+WICK_UPDATE_CHECK=1           # daily background check for new releases
+WICK_AUTO_UPDATE=0            # 1 = install new releases by itself (else: notification with an Update button)
 WICK_AI=claude                # AI behind `ai` and Alt+E: claude | codex
 WICK_AI_MODEL=                # empty = haiku (claude) / your Codex default; e.g. sonnet, opus
 # WICK_PROD_PATTERN='prod|prd|production|live'   # regex for production contexts
@@ -164,10 +175,12 @@ This restores your GNOME Terminal profile, `~/.zshrc`, `starship.toml`, the Clau
 ## Development
 
 ```bash
-tests/run.sh    # ~290 checks in a throw-away $HOME
+tests/run.sh    # ~300 checks in a throw-away $HOME
 ```
 
 The tests cover the status line, notifications, Codex config editing, the install, reinstall and uninstall round trip, zsh startup in a real pty, the prod guard, themes and updates. They need bash, zsh, jq, git and python3.
+
+Releases: bump `VERSION`, add a section to [`CHANGELOG.md`](CHANGELOG.md), then push a tag (`git tag v1.1.0 && git push origin v1.1.0`). GitHub Actions publishes the release with those notes, a source tarball and the Docker image. Users see it within a day.
 
 The screenshots are generated from wick's own output with invented data (`tools/ansi2svg.py`), so they never contain anything from a real machine.
 

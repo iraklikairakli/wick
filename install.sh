@@ -63,10 +63,11 @@ if [ "$DO_PKGS" = 1 ]; then
   if have apt-get; then
     want=(zsh git curl jq fzf bat fd-find eza zoxide btop fastfetch fontconfig xz-utils
           libnotify-bin pulseaudio-utils x11-utils zsh-autosuggestions zsh-syntax-highlighting)
+    # update first: on a fresh system (VM, container) the package lists are empty
+    sudo apt-get update -qq >/dev/null 2>&1 || warn "apt-get update reported problems (often unrelated third-party repos), continuing"
     avail=()
     for p in "${want[@]}"; do apt-cache show "$p" >/dev/null 2>&1 && avail+=("$p"); done
     info "installing: ${avail[*]}"
-    sudo apt-get update -qq >/dev/null 2>&1 || warn "apt-get update reported problems (often unrelated third-party repos), continuing"
     sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${avail[@]}" >/dev/null
     ok "apt packages installed"
     for p in "${want[@]}"; do [[ " ${avail[*]} " == *" $p "* ]] || info "not in your apt repos, skipped: $p"; done
@@ -125,6 +126,7 @@ settings=(
   "WICK_AI=claude|AI behind \`ai\` and Alt+E: claude (Claude Code) | codex"
   "WICK_AI_MODEL=|model for \`ai\`; empty = haiku for claude, your default for codex"
   "WICK_THEME=catppuccin-mocha|color theme — change with: wick theme"
+  "WICK_AUTO_UPDATE=0|1 = install updates by itself (else: a notification with an Update button)"
   "WICK_UPDATE_CHECK=1|1 = check for wick updates once a day (in the background)"
 )
 if [ -f "$DEST/config.sh" ]; then

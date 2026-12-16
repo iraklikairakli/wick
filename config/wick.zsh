@@ -312,12 +312,14 @@ if [[ -o interactive && ${WICK_UPDATE_CHECK:-1} == 1 && -f $HOME/.config/wick/st
     local -a fresh=( $st/last-check(Nmh-24) )
     (( $#fresh )) || [[ ! -x $tg ]] || { $tg _bgcheck >/dev/null 2>&1 </dev/null &! }
     if [[ -t 1 && -s $st/update-available ]]; then
-      local n=${${(f)"$(<$st/update-available)"}[1]}
+      local -a l=("${(@f)$(<$st/update-available)}"); local n=$l[1] v=""
       [[ $n == <-> ]] || return
+      [[ -s $st/update-version ]] && { l=("${(@f)$(<$st/update-version)}"); v=$l[1] }
+      [[ $v =~ '^v[0-9][0-9.]*$' ]] || v=""
       if [[ $WICK_LANG == ka ]]; then
-        print -P "%F{${WICK_C_yellow:-#f9e2af}}⬆ wick:%f $n ახალი განახლება — %F{${WICK_C_green:-#a6e3a1}}wick update%f"
+        print -P "%F{${WICK_C_yellow:-#f9e2af}}⬆ wick${v:+ $v}:%f $n ახალი განახლება — %F{${WICK_C_green:-#a6e3a1}}wick update%f"
       else
-        print -P "%F{${WICK_C_yellow:-#f9e2af}}⬆ wick:%f $n new update(s) — run %F{${WICK_C_green:-#a6e3a1}}wick update%f"
+        print -P "%F{${WICK_C_yellow:-#f9e2af}}⬆ wick${v:+ $v}:%f $n new update(s) — run %F{${WICK_C_green:-#a6e3a1}}wick update%f"
       fi
     fi
   }
