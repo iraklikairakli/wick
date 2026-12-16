@@ -506,6 +506,21 @@ if command -v script >/dev/null; then
   out=$(cd "$SANDBOX/dh" && zsh -i -c 'here 1' 2>&1); eq "here N limits" "$out" "cd sub"
 fi
 out=$(zsh -i -c 'whence -w ai _wick_ai_widget' 2>&1); has "ai helper defined" "$out" "ai: function"
+# which AI / model: visible in config.sh, switchable with wick set
+grep -q '^WICK_AI=claude' "$C" && ok "config.sh says which AI (claude)" || no "WICK_AI missing from config.sh"
+grep -q '^WICK_AI_MODEL=' "$C" && ok "config.sh has WICK_AI_MODEL" || no "WICK_AI_MODEL missing"
+out=$(zsh -i -c '_wick_ai_label' 2>&1); eq "default AI label" "$out" "claude · haiku"
+out=$(zsh -i -c '_wick_ai_ask list files' 2>&1); has "claude gets --model haiku" "$out" "--model haiku"
+"$TG" set ai-model sonnet >/dev/null; out=$(zsh -i -c '_wick_ai_ask list files' 2>&1); has "ai-model sonnet is used" "$out" "--model sonnet"
+"$TG" set ai-model 'x;rm' >/dev/null 2>&1; [ $? -ne 0 ] && ok "ai-model rejects junk" || no "ai-model accepted junk"
+printf '#!/bin/sh\no=""; prev=""; for a; do [ "$prev" = -o ] && o=$a; prev=$a; done; echo "codex-args:$*" > "$o"\n' > "$SANDBOX/bin/codex"; chmod +x "$SANDBOX/bin/codex"
+"$TG" set ai codex >/dev/null; "$TG" set ai-model default >/dev/null
+out=$(zsh -i -c '_wick_ai_label; _wick_ai_ask list files' 2>&1); has "codex label" "$out" "codex"
+has "codex exec, read-only sandbox" "$out" "-s read-only"; has "…low reasoning for speed" "$out" 'model_reasoning_effort="low"'
+hasnt "…no -m when model is default" "$out" " -m "
+out=$("$TG" doctor 2>&1 | strip); has "doctor shows the AI" "$out" "codex · Codex default"
+"$TG" set ai nope >/dev/null 2>&1; [ $? -ne 0 ] && ok "ai rejects unknown engine" || no "ai accepted unknown engine"
+"$TG" set ai claude >/dev/null; rm -f "$SANDBOX/bin/codex"
 out=$(zsh -i -c 'print -r -- $WICK_OS_ICON' 2>&1); [ -n "$out" ] && ok "OS icon computed once at startup" || no "WICK_OS_ICON empty"
 if command -v starship >/dev/null; then
   out=$(cd "$SANDBOX/proj" && WICK_OS_ICON=X STARSHIP_CONFIG="$REPO/config/starship.toml" KUBECONFIG="$SANDBOX/arn-kube" starship prompt --status 137 2>&1 | strip)

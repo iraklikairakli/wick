@@ -84,6 +84,12 @@ doctor() {
     fi
   fi
 
+  sect "AI helper (ai · Alt+E)"
+  local eng=${WICK_AI:-claude} mdl=${WICK_AI_MODEL:-}
+  [ -z "$mdl" ] && { [ "$eng" = claude ] && mdl=haiku || mdl="Codex default"; }
+  have "$eng" && pass "$eng · $mdl  (change: wick set ai claude|codex · wick set ai-model <name>)" \
+              || meh "$eng is not installed — ai won't work (wick set ai claude|codex)"
+
   sect "Notifications"
   have notify-send && pass "notify-send" || meh "notify-send missing (apt install libnotify-bin)"
   have paplay && pass "paplay (sound)" || meh "paplay missing (apt install pulseaudio-utils)"
@@ -351,10 +357,17 @@ set_opt() {
     prod-guard)    var=WICK_PROD_GUARD ;;
     dir-history)   var=WICK_DIRHIST ;;
     update-check)  var=WICK_UPDATE_CHECK ;;
+    ai)            var=WICK_AI ;;
+    ai-model)      var=WICK_AI_MODEL ;;
     *) echo "unknown key: $key" >&2; keys; return 1 ;;
   esac
   if [ "$var" = WICK_LANG ]; then
     [[ "$val" == en || "$val" == ka ]] || { echo "lang must be en or ka" >&2; return 1; }
+  elif [ "$var" = WICK_AI ]; then
+    [[ "$val" == claude || "$val" == codex ]] || { echo "ai must be claude or codex" >&2; return 1; }
+  elif [ "$var" = WICK_AI_MODEL ]; then
+    [ "$val" = default ] && val=""
+    [[ "$val" =~ ^[A-Za-z0-9._:-]*$ ]] || { echo "not a model name: $val" >&2; return 1; }
   else
     case "$val" in
       1|on|yes|true)   val=1 ;;
@@ -374,6 +387,7 @@ keys() {
 keys:  lang en|ka · greeting on|off · notify on|off · sound on|off
        notify-always on|off · notify-idle on|off · k8s on|off · cost on|off
        prod-guard on|off · dir-history on|off · update-check on|off
+       ai claude|codex · ai-model <name>|default   (e.g. ai-model sonnet)
 EOF
 }
 

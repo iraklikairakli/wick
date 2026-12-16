@@ -122,6 +122,8 @@ settings=(
   "WICK_SL_COST=1|1 = ≈API cost estimate in the Claude status line"
   "WICK_PROD_GUARD=1|1 = confirm mutating kubectl/helm on a prod context"
   "WICK_DIRHIST=1|1 = remember commands per directory (here, Alt+R)"
+  "WICK_AI=claude|AI behind \`ai\` and Alt+E: claude (Claude Code) | codex"
+  "WICK_AI_MODEL=|model for \`ai\`; empty = haiku for claude, your default for codex"
   "WICK_THEME=catppuccin-mocha|color theme — change with: wick theme"
   "WICK_UPDATE_CHECK=1|1 = check for wick updates once a day (in the background)"
 )

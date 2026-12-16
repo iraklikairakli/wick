@@ -213,28 +213,44 @@ function _wick_here_widget {
 # ── 🤖 ai: describe it in words → get the command on your prompt line ─
 # `ai list the 10 biggest files here`  or type the words and press Alt+E.
 # Nothing runs by itself: the command is put on the line for you to check.
+# Which AI: WICK_AI=claude (default) | codex · WICK_AI_MODEL= (empty = haiku for
+# Claude; your Codex default model for Codex, with low reasoning so it's quick)
+function _wick_ai_label {
+  local engine=${WICK_AI:-claude}
+  if [[ $engine == codex ]]; then print -r -- "codex${WICK_AI_MODEL:+ · $WICK_AI_MODEL}"
+  else print -r -- "claude · ${WICK_AI_MODEL:-haiku}"; fi
+}
 function _wick_ai_ask {
-  (( $+commands[claude] )) || { print -u2 "ai needs Claude Code (claude) installed"; return 1 }
+  local engine=${WICK_AI:-claude}
+  (( $+commands[$engine] )) || { print -u2 "ai: '$engine' is not installed (wick set ai claude|codex)"; return 1 }
   local sys="You turn a request into ONE shell command for zsh on ${OSTYPE} (cwd: ${PWD}). \
 Reply with ONLY the command — no explanation, no markdown, no code fences. \
 The request may be in any language. Prefer safe, read-only forms when it is ambiguous."
   local out
-  out=$(WICK_QUIET=1 CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1 command claude -p --model "${WICK_AI_MODEL:-haiku}" \
-          --tools "" --no-session-persistence --system-prompt "$sys" "$*" 2>/dev/null </dev/null) || return 1
+  if [[ $engine == codex ]]; then
+    local tmp; tmp=$(mktemp) || return 1
+    codex exec --skip-git-repo-check --ephemeral -s read-only --color never \
+      -c model_reasoning_effort='"low"' ${WICK_AI_MODEL:+-m "$WICK_AI_MODEL"} -o "$tmp" \
+      "$sys"$'\n\nRequest: '"$*" >/dev/null 2>&1 </dev/null
+    out=$(<$tmp); rm -f "$tmp"
+  else
+    out=$(WICK_QUIET=1 CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1 command claude -p --model "${WICK_AI_MODEL:-haiku}" \
+            --tools "" --no-session-persistence --system-prompt "$sys" "$*" 2>/dev/null </dev/null) || return 1
+  fi
   out=${(F)${(f)out}:#\`\`\`*}                      # drop ``` fence lines
   out=${${out##[[:space:]]#}%%[[:space:]]#}
   [[ -n $out ]] && print -r -- "$out"
 }
 function ai {
   [[ $# -gt 0 ]] || { print -u2 "usage: ai <what you want to do>"; return 1 }
-  print -nu2 -P "%F{${WICK_C_overlay1:-#6c7086}}🤖 thinking…%f\r"
+  print -nu2 -P "%F{${WICK_C_overlay1:-#6c7086}}🤖 ${$(_wick_ai_label)//\%/%%} thinking…%f\r"
   local cmd; cmd=$(_wick_ai_ask "$@"); print -nu2 $'\e[2K'
   [[ -n $cmd ]] || { print -u2 -P "%F{${WICK_C_red:-#f38ba8}}no answer%f"; return 1 }
   print -z -- "$cmd"                                 # lands on your next prompt line
 }
 function _wick_ai_widget {
   [[ -n ${BUFFER//[[:space:]]/} ]] || return
-  zle -M "🤖 thinking…"; zle -R
+  zle -M "🤖 $(_wick_ai_label) thinking…"; zle -R
   local cmd; cmd=$(_wick_ai_ask "$BUFFER")
   if [[ -n $cmd ]]; then BUFFER=$cmd; CURSOR=$#BUFFER; zle -M ""; else zle -M "🤖 no answer"; fi
 }

@@ -63,7 +63,7 @@ Running `./install.sh` again is safe. It updates files without duplicating anyth
 | | |
 |---|---|
 | **`here`** | The commands you ran in this directory, newest first. `here -r` includes subdirectories, and **Alt+R** opens them in fzf. |
-| **`ai`** | `ai find the 5 biggest files here` puts the command on your prompt line; it runs only when you press Enter. You can also type the request and press **Alt+E**. Any language works. Uses Claude Code. |
+| **`ai`** | `ai find the 5 biggest files here` puts the command on your prompt line; it runs only when you press Enter. You can also type the request and press **Alt+E**. Any language works. By default it uses Claude Code with `haiku` (fast and cheap); `wick set ai codex` switches to Codex, and `wick set ai-model sonnet` picks another model. The model is shown while it thinks. |
 | **Update notifications** | Once a day wick checks its repository in the background. When there is a new version you get one desktop notification listing what changed. `wick update` installs it. |
 
 ### Claude Code and Codex
@@ -97,7 +97,7 @@ Run `wick theme` to browse the themes with a live preview, or `wick theme tokyo-
 | `wick doctor` | Check that every piece is installed and wired up |
 | `wick bench` | Measure startup and prompt time and show the slowest prompt segments |
 | `wick theme [name]` | Pick a theme with a live preview; `wick theme list` lists them |
-| `wick set <key> <on\|off>` | Change a setting, e.g. `wick set sound off` or `wick set lang ka` |
+| `wick set <key> <value>` | Change a setting, e.g. `wick set sound off`, `wick set lang ka`, `wick set ai codex` |
 | `wick update` / `wick version` | Update to the newest version and show the changelog / show the installed version |
 | `wick preview` | Render the Claude Code status line with sample data |
 | `wick notify-test` | Send a test notification |
@@ -122,8 +122,9 @@ WICK_SL_COST=1                # estimated cost in the Claude status line
 WICK_PROD_GUARD=1             # confirm mutating kubectl/helm on production
 WICK_DIRHIST=1                # remember commands per directory (here, Alt+R)
 WICK_UPDATE_CHECK=1           # daily background update check
+WICK_AI=claude                # AI behind `ai` and Alt+E: claude | codex
+WICK_AI_MODEL=                # empty = haiku (claude) / your Codex default; e.g. sonnet, opus
 # WICK_PROD_PATTERN='prod|prd|production|live'   # regex for production contexts
-# WICK_AI_MODEL=haiku                            # model used by `ai`
 ```
 
 To change the prompt layout, edit `~/.config/starship.toml` ([Starship docs](https://starship.rs/config/)).
@@ -163,7 +164,7 @@ This restores your GNOME Terminal profile, `~/.zshrc`, `starship.toml`, the Clau
 ## Development
 
 ```bash
-tests/run.sh    # ~280 checks in a throw-away $HOME
+tests/run.sh    # ~290 checks in a throw-away $HOME
 ```
 
 The tests cover the status line, notifications, Codex config editing, the install, reinstall and uninstall round trip, zsh startup in a real pty, the prod guard, themes and updates. They need bash, zsh, jq, git and python3.
