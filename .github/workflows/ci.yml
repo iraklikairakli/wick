@@ -11,6 +11,10 @@ jobs:
       - uses: actions/checkout@v5
       - name: Dependencies
         run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh jq shellcheck fzf sound-theme-freedesktop
+      - name: Secure zsh completion dirs
+        # the runner has group-writable fpath dirs; Ubuntu's /etc/zsh/zshrc runs
+        # compinit, which would stop every interactive zsh to ask about them
+        run: zsh -fc 'autoload -Uz compaudit; compaudit 2>/dev/null' | xargs -r sudo chmod g-w,o-w
       - name: shellcheck
         run: shellcheck -S error install.sh uninstall.sh bin/wick claude/*.sh
       - name: Tests
