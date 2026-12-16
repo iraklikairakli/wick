@@ -17,7 +17,11 @@ pass=0 fail=0 section=""
 G=$'\033[32m' Rd=$'\033[31m' D=$'\033[2m' R=$'\033[0m'
 sec()  { section=$1; printf '\n\033[1m%s\033[0m\n' "$1"; }
 ok()   { pass=$((pass + 1)); printf '  %s✓%s %s\n' "$G" "$R" "$1"; }
-no()   { fail=$((fail + 1)); printf '  %s✗ %s%s\n' "$Rd" "$1" "$R"; [ -n "${2:-}" ] && printf '    %s%s%s\n' "$D" "$2" "$R"; }
+no()   { fail=$((fail + 1)); printf '  %s✗ %s%s\n' "$Rd" "$1" "$R"; [ -n "${2:-}" ] && printf '    %s%s%s\n' "$D" "$2" "$R"
+         if [ -n "${GITHUB_ACTIONS:-}" ]; then   # an annotation on the run page (logs need a login; these don't)
+           local m="${2:-}"; m=${m//'%'/'%25'}; m=${m//$'\r'/}; m=${m//$'\n'/'%0A'}
+           printf '::error title=%s · %s::%s\n' "$section" "$1" "${m:0:900}"
+         fi; }
 strip(){ sed 's/\x1b\[[0-9;]*m//g'; }
 has()  { [[ "$2" == *"$3"* ]] && ok "$1" || no "$1" "expected to contain: $3 | got: $2"; }
 hasnt(){ [[ "$2" != *"$3"* ]] && ok "$1" || no "$1" "expected NOT to contain: $3 | got: $2"; }
