@@ -6,6 +6,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Dependencies
@@ -13,9 +14,10 @@ jobs:
       - name: shellcheck
         run: shellcheck -S error install.sh uninstall.sh bin/wick claude/*.sh
       - name: Tests
-        run: tests/run.sh
+        run: tests/run.sh < /dev/null
   docker:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Install on a clean Ubuntu (the real installer, packages included)

@@ -2,6 +2,7 @@
 # wick test suite — runs entirely inside a throw-away $HOME.
 # Usage: tests/run.sh            (needs: bash, zsh, jq, git)
 set -uo pipefail
+exec </dev/null   # nothing here may wait on stdin (in CI it is a pipe that never closes)
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SANDBOX=$(mktemp -d)
