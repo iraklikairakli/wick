@@ -660,12 +660,13 @@ log=$(inst --lang en --no-codex); [ ! -e "$HOME/.codex/config.toml" ] && ok "--n
 sec "updates"
 export HOME="$SANDBOX/uphome"; mkdir -p "$HOME"
 U="$SANDBOX/up"; mkdir -p "$U"
-cp -a "$REPO" "$U/src" && rm -rf "$U/src/tests/.tmp" 2>/dev/null
-for t in $(git -C "$U/src" tag -l); do git -C "$U/src" tag -d "$t" >/dev/null; done   # start with no releases
-git -C "$U/src" add -A >/dev/null 2>&1
-git -C "$U/src" -c user.name=t -c user.email=t@t commit -qm "test snapshot" --allow-empty
+# a standalone repo of the working tree, never the real .git (in a worktree .git is a
+# file pointing back at your repo — commits, tags and remotes here would land there)
+cp -a "$REPO" "$U/src" && rm -rf "$U/src/.git" "$U/src/tests/.tmp"
+git -C "$U/src" init -q && git -C "$U/src" add -A >/dev/null 2>&1                  # no releases (tags) yet
+git -C "$U/src" -c user.name=t -c user.email=t@t commit -qm "test snapshot"
 git clone -q --bare "$U/src" "$U/remote.git"
-git -C "$U/src" remote set-url origin "$U/remote.git" 2>/dev/null || git -C "$U/src" remote add origin "$U/remote.git"
+git -C "$U/src" remote add origin "$U/remote.git"
 git -C "$U/src" fetch -q origin && git -C "$U/src" branch -q -u "origin/$(git -C "$U/src" branch --show-current)"
 "$U/src/install.sh" --no-packages --no-font --no-gnome --lang en </dev/null >/dev/null 2>&1
 ST="$HOME/.config/wick/state"; UTG="$HOME/.config/wick/bin/wick"
@@ -707,6 +708,17 @@ echo "local edit" >> "$U/src/README.md"
 out=$("$UTG" update 2>&1 | strip); rc=$?
 has "update refuses over local changes" "$out" "git pull failed"
 git -C "$U/src" checkout -q README.md
+
+# the published history gets rewritten (e.g. to fix commit metadata): follow it, unless it would lose your commits
+( cd "$U/dev" && git pull -q && git -c user.name=t -c user.email=t@t commit -q --amend -m "Rewritten tip" && git push -q --force )
+git -C "$U/src" checkout -q README.md 2>/dev/null
+out=$("$UTG" update 2>&1 | strip); has "rewritten history: update follows it" "$out" "Done"
+eq "…now on the rewritten commit" "$(git -C "$U/src" rev-parse HEAD)" "$(git -C "$U/dev" rev-parse HEAD)"
+( cd "$U/dev" && git -c user.name=t -c user.email=t@t commit -q --amend -m "Rewritten again" && git push -q --force )
+( cd "$U/src" && echo mine >> LICENSE && git -c user.name=t -c user.email=t@t commit -qam "my own commit" )
+out=$("$UTG" update 2>&1 | strip); has "…but never drops your own commits" "$out" "git pull failed"
+git -C "$U/src" reset -q --hard "origin/$(git -C "$U/src" branch --show-current)"
+"$UTG" update >/dev/null 2>&1
 
 # the notification's [Update now] button (notify-send with --action)
 cp "$SANDBOX/bin/notify-send" "$SANDBOX/notify-send.plain"

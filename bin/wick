@@ -350,7 +350,7 @@ theme() {
 
 # ── updates ─────────────────────────────────────────────────────────
 # $STATE/repo = the clone install.sh ran from · $STATE/version = the commit installed
-repo_dir() { local r; r=$(cat "$STATE/repo" 2>/dev/null) && [ -d "$r/.git" ] && printf '%s' "$r"; }
+repo_dir() { local r; r=$(cat "$STATE/repo" 2>/dev/null) && [ -e "$r/.git" ] && printf '%s' "$r"; }
 
 # fetch, compare with the installed commit. 0 = update available, 1 = up to date, 2 = can't tell
 # fetch, then pick what "newest" means: the latest release tag (v1.2.3) on the
@@ -484,7 +484,12 @@ update() {
   if ! fetch_target "$repo"; then
     printf '%s✗%s could not reach the repository (offline?)\n' "$Rd" "$R" >&2; return 1
   fi
-  if ! git -C "$repo" merge --ff-only --quiet "$UP_SHA" >/dev/null 2>&1; then
+  if git -C "$repo" merge --ff-only --quiet "$UP_SHA" >/dev/null 2>&1; then :
+  elif [ -z "$(git -C "$repo" status --porcelain --untracked-files=no 2>/dev/null)" ] &&
+       grep -qxF "$(git -C "$repo" rev-parse 'HEAD^{tree}' 2>/dev/null)" <<<"$(git -C "$repo" log --format=%T "$UP_SHA" 2>/dev/null)"; then
+    # the published history was rewritten (same files, new commits) and nothing here is yours: follow it
+    git -C "$repo" reset -q --hard "$UP_SHA" || return 1
+  else
     printf '%s✗%s git pull failed: can'"'"'t fast-forward (local changes or a diverged branch?) — sort it out in %s and re-run\n' "$Rd" "$R" "$repo" >&2
     return 1
   fi
