@@ -200,7 +200,7 @@ theme_preview() {  # draws a little terminal in the theme's own colors
   # every row is padded to the full width: fzf's preview ignores "erase to end of line"
   local w=${FZF_PREVIEW_COLUMNS:-${COLUMNS:-60}} esc=$'\033'
   row() {
-    local v=$1; while [[ $v == *"$esc["*m* ]]; do v=${v%%"$esc["*}${v#*"$esc["*m}; done   # visible text
+    local v=$1; while [[ $v == *"${esc}["*m* ]]; do v=${v%%"${esc}["*}${v#*"${esc}["*m}; done   # visible text
     local pad=$(( w - 1 - ${#v} )); (( pad < 0 )) && pad=0
     printf '%s %s%s%*s%s\n' "$B" "$1" "$B" "$pad" '' "$R"
   }
