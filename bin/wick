@@ -197,11 +197,16 @@ bgc() { local x=${1#\#}; printf '\033[48;2;%d;%d;%dm' "0x${x:0:2}" "0x${x:2:2}" 
 theme_preview() {  # draws a little terminal in the theme's own colors
   load_theme "$1" || return 1
   local B; B=$(bgc "${T_bg}")
-  local w=58 line
-  row() { printf '%s %s\033[K%s\n' "$B" "$1" "$R"; }
-  printf '%s\033[K%s\n' "$B" "$R"
+  # every row is padded to the full width: fzf's preview ignores "erase to end of line"
+  local w=${FZF_PREVIEW_COLUMNS:-${COLUMNS:-60}} esc=$'\033'
+  row() {
+    local v=$1; while [[ $v == *"$esc["*m* ]]; do v=${v%%"$esc["*}${v#*"$esc["*m}; done   # visible text
+    local pad=$(( w - 1 - ${#v} )); (( pad < 0 )) && pad=0
+    printf '%s %s%s%*s%s\n' "$B" "$1" "$B" "$pad" '' "$R"
+  }
+  row ""
   row "$(fgc "${T_mauve}")${Bo}  ${T_name}${R}${B}  $(fgc "${T_overlay1}")${T_kind}"
-  printf '%s\033[K%s\n' "$B" "$R"
+  row ""
   row "$(fgc "${T_peach}")${Bo}●${R}${B} $(fgc "${T_blue}")${Bo}~/projects/api${R}${B} $(fgc "${T_mauve}")${Bo} main${R}${B} $(fgc "${T_yellow}")✎2 ?1 ${R}${B}$(fgc "${T_sapphire}")${Bo}☸ stage${R}${B}  $(fgc "${T_overlay1}")20:14"
   row "$(fgc "${T_green}")${Bo}❯${R}${B} $(fgc "${T_text}")kubectl get pods"
   row "$(fgc "${T_overlay1}")NAME            STATUS     AGE"
@@ -209,13 +214,13 @@ theme_preview() {  # draws a little terminal in the theme's own colors
   row "$(fgc "${T_text}")worker-2b1a     $(fgc "${T_red}")CrashLoop$(fgc "${T_text}")  5m"
   row "$(fgc "${T_red}")${Bo}✘ 1 ERROR${R}${B} $(fgc "${T_red}")${Bo}🔥 ☸ shop-prod${R}${B}"
   row "$(fgc "${T_red}")${Bo}❯${R}${B} $(fgc "${T_text}")ai restart the api deployment"
-  printf '%s\033[K%s\n' "$B" "$R"
+  row ""
   row "$(fgc "${T_mauve}")${Bo}󰚩 Opus${R}${B} $(fgc "${T_lavender}")◐ medium $(fgc "${T_overlay1}")│ $(fgc "${T_green}")▰▰▰▱▱▱▱▱▱▱ 31% $(fgc "${T_overlay1}")│ $(fgc "${T_peach}")≈\$1.20"
-  printf '%s\033[K%s\n' "$B" "$R"
+  row ""
   local sw="" c; IFS=',' read -ra pal <<<"${T_ansi}"
   for c in "${pal[@]:0:8}"; do sw+="$(bgc "$c")    "; done; row "$sw$B"
   sw=""; for c in "${pal[@]:8:8}"; do sw+="$(bgc "$c")    "; done; row "$sw$B"
-  printf '%s\033[K%s\n' "$B" "$R"
+  row ""
 }
 
 apply_theme() {  # $1=id

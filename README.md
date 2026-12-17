@@ -1,19 +1,31 @@
+<div align="center">
+
 # 🕯️ wick
+
+**A fast, good-looking terminal for people who live in zsh, Kubernetes, Claude Code and Codex.**
 
 [![CI](https://github.com/iraklikairakli/wick/actions/workflows/ci.yml/badge.svg)](https://github.com/iraklikairakli/wick/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/iraklikairakli/wick?color=cba6f7)](https://github.com/iraklikairakli/wick/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-89b4fa)](LICENSE)
+![Linux](https://img.shields.io/badge/Linux-apt-a6e3a1)
+![macOS](https://img.shields.io/badge/macOS-beta-f9e2af)
 
-**A fast, good-looking terminal for people who live in zsh, Kubernetes, Claude Code and Codex.**
 One command to install, one command to undo.
 
-![A wick session: prompt, kubectl, the prod guard and the ai helper](screenshots/session.svg)
+<img src="screenshots/demo.gif" alt="wick: the prompt, ☸ appearing while you type kubectl, the prod guard stopping a delete on shop-prod, ai turning words into a command, and Alt+R recalling what you ran in this directory" width="100%">
 
-- **Fast**: about 60 ms to open a new terminal and about 8 ms per prompt, even in large repos.
-- **Safe**: mutating `kubectl` and `helm` commands ask first on production clusters, and the prompt turns red there.
-- **Integrated**: Claude Code and Codex get a status line, notifications and tab titles.
-- **Themed**: 9 color themes with a live preview. One switch recolors the terminal, prompt, fzf and status line.
-- **Reversible**: every change is marked, backed up and undone by `./uninstall.sh`.
+</div>
+
+What you just saw:
+
+1. **The prompt** shows git and the clock, and **☸ the cluster appears only while you type `kubectl`**, so you know where a command is going before you press Enter.
+2. On a **production** cluster it turns 🔥 red, and `kubectl delete` **asks first**.
+3. **`ai show the 5 biggest files here`** puts the command on your prompt. Nothing runs until you press Enter.
+4. **Alt+R** lists what you ran *in this directory*.
+
+| ⚡ Fast | 🛡️ Safe | 🤖 Integrated | 🎨 Themed | ↩️ Reversible |
+|---|---|---|---|---|
+| ~60 ms to open a terminal, ~8 ms per prompt, even in big repos (`wick bench`) | Production clusters ask before mutating `kubectl` / `helm` | Status line, notifications and tab titles for Claude Code and Codex | 9 themes for the terminal, prompt, fzf and status line at once | Every change is backed up and undone by `./uninstall.sh` |
 
 ## Contents
 
@@ -21,7 +33,7 @@ One command to install, one command to undo.
 
 ## Install
 
-Requirements: Ubuntu or Debian (apt) and zsh. GNOME Terminal, Claude Code and Codex are optional; their steps are skipped when they are not installed.
+Requirements: **Linux** with apt (Ubuntu, Debian, …) or **macOS** with [Homebrew](https://brew.sh) (beta). Claude Code, Codex, GNOME Terminal, iTerm2, Ghostty and kitty are optional: their steps are skipped when they are not installed.
 
 ```bash
 git clone https://github.com/iraklikairakli/wick.git
@@ -41,9 +53,9 @@ docker run -it --rm ghcr.io/iraklikairakli/wick
 |---|---|
 | `--theme NAME` | Color theme (default `catppuccin-mocha`, see [Themes](#themes)) |
 | `--lang en\|ka` | Language of the greeting and notifications (English or Georgian) |
-| `--no-packages` | Don't install apt packages |
-| `--no-font` | Skip the Nerd Font download |
-| `--no-gnome` | Don't touch GNOME Terminal |
+| `--no-packages` | Don't install packages (apt / Homebrew) |
+| `--no-font` | Skip the Nerd Font |
+| `--no-gnome` | Don't set up the terminal profile (GNOME Terminal) |
 | `--no-claude` / `--no-codex` | Don't touch Claude Code / Codex settings |
 
 Running `./install.sh` again is safe. It updates files without duplicating anything, keeps your settings and theme, and leaves a `starship.toml` you edited in place (the new default goes to `~/.config/wick/starship.toml.new`).
@@ -79,7 +91,7 @@ Running `./install.sh` again is safe. It updates files without duplicating anyth
 
 ### Claude Code and Codex
 
-![Claude Code status line](screenshots/statusline.svg)
+<img src="screenshots/statusline.png" alt="The Claude Code status line at 12%, 63% and 91% context: model, effort, directory, git, cluster, context bar, lines changed, 5-hour and 7-day usage with reset times, cost and session time" width="100%">
 
 | | |
 |---|---|
@@ -90,16 +102,20 @@ Running `./install.sh` again is safe. It updates files without duplicating anyth
 
 ## Themes
 
-Run `wick theme` to browse the themes with a live preview, or `wick theme tokyo-night` to switch directly. The terminal changes immediately; new shells pick up the prompt, fzf and status-line colors.
+`wick theme` opens a picker with a live preview. Enter applies it everywhere at once: the terminal, the prompt, fzf, `bat` and the Claude Code status line. Or switch directly: `wick theme tokyo-night`.
+
+<img src="screenshots/themes.gif" alt="wick theme: scrolling through the themes with a live preview" width="100%">
 
 | | | |
 |:---:|:---:|:---:|
-| ![Catppuccin Mocha](screenshots/theme-catppuccin-mocha.svg) | ![Tokyo Night](screenshots/theme-tokyo-night.svg) | ![Dracula](screenshots/theme-dracula.svg) |
-| `catppuccin-mocha` | `tokyo-night` | `dracula` |
-| ![Gruvbox Dark](screenshots/theme-gruvbox-dark.svg) | ![Rosé Pine](screenshots/theme-rose-pine.svg) | ![Catppuccin Latte](screenshots/theme-catppuccin-latte.svg) |
-| `gruvbox-dark` | `rose-pine` | `catppuccin-latte` (light) |
+| <img src="screenshots/theme-catppuccin-mocha.png" alt="Catppuccin Mocha"> | <img src="screenshots/theme-tokyo-night.png" alt="Tokyo Night"> | <img src="screenshots/theme-dracula.png" alt="Dracula"> |
+| `catppuccin-mocha` (default) | `tokyo-night` | `dracula` |
+| <img src="screenshots/theme-gruvbox-dark.png" alt="Gruvbox Dark"> | <img src="screenshots/theme-rose-pine.png" alt="Rosé Pine"> | <img src="screenshots/theme-nord.png" alt="Nord"> |
+| `gruvbox-dark` | `rose-pine` | `nord` |
+| <img src="screenshots/theme-kanagawa.png" alt="Kanagawa"> | <img src="screenshots/theme-one-dark.png" alt="One Dark"> | <img src="screenshots/theme-catppuccin-latte.png" alt="Catppuccin Latte"> |
+| `kanagawa` | `one-dark` | `catppuccin-latte` (light) |
 
-`nord`, `one-dark` and `kanagawa` are available as well. A theme is a single file of `key=value` lines in [`themes/`](themes).
+Terminal colors change immediately in **GNOME Terminal**, **Ghostty** and **kitty** (Linux and macOS). On macOS **iTerm2** gets a `✨ wick` profile that follows the theme; make it the default once in Settings → Profiles. A theme is a single file of `key=value` lines in [`themes/`](themes).
 
 ## Commands
 
@@ -158,11 +174,13 @@ If you already have an `alias claude=…`, wick leaves it alone.
 | `~/.config/wick/` | Scripts, settings, the active theme and backups (`state/`) |
 | `~/.config/starship.toml` | The prompt (your previous file is backed up) |
 | GNOME Terminal | A new profile `✨ wick`, set as default. Your old profile is untouched. |
+| iTerm2 (macOS) | A dynamic profile `✨ wick` (`~/Library/Application Support/iTerm2/DynamicProfiles/wick.json`) |
+| Ghostty / kitty | A theme file, plus two marked lines in their config that select it (only if you haven't set a theme yourself) |
 | `~/.config/gtk-3.0/gtk.css` | A marked block with terminal padding |
 | `~/.claude*/settings.json` | `statusLine` and `Stop`/`Notification` hooks; your other hooks are kept |
 | `~/.codex/config.toml` | `notify` and a few `[tui]` keys, each line marked `# wick` |
 | `git config --global` | `core.untrackedCache = true`, only if you haven't set it yourself |
-| `~/.local/share/fonts/wick/` | The Nerd Font |
+| `~/.local/share/fonts/wick/` | The Nerd Font (on macOS: the Homebrew cask) |
 | `~/.local/share/wick/dirhist` | Per-directory history for `here` (mode 600). Commands starting with a space are not recorded. |
 | `~/.local/bin/wick` | The `wick` command (a symlink) |
 
@@ -172,19 +190,19 @@ If you already have an `alias claude=…`, wick leaves it alone.
 ./uninstall.sh                # --keep-font keeps the font
 ```
 
-This restores your GNOME Terminal profile, `~/.zshrc`, `starship.toml`, the Claude Code settings, the Codex `config.toml` and git config as they were. Apt packages stay installed.
+This restores your terminal profiles and configs, `~/.zshrc`, `starship.toml`, the Claude Code settings, the Codex `config.toml` and git config as they were. Packages (apt / Homebrew) stay installed.
 
 ## Development
 
 ```bash
-tests/run.sh    # ~310 checks in a throw-away $HOME
+tests/run.sh    # ~330 checks in a throw-away $HOME
 ```
 
-The tests cover the status line, notifications, Codex config editing, the install, reinstall and uninstall round trip, zsh startup in a real pty, the prod guard, themes and updates. They need bash, zsh, jq, git and python3.
+The tests cover the status line, notifications, Codex config editing, the install, reinstall and uninstall round trip, zsh startup in a real pty, the prod guard, themes and updates. They need bash, zsh, jq, git and python3, and run in CI on Ubuntu and on macOS (where the scripts run on the bash 3.2 macOS ships).
 
 Releases: bump `VERSION`, add a section to [`CHANGELOG.md`](CHANGELOG.md), then push a tag (`git tag v1.1.0 && git push origin v1.1.0`). GitHub Actions publishes the release with those notes, a source tarball and the Docker image. Users see it within a day.
 
-The screenshots are generated from wick's own output with invented data (`tools/ansi2svg.py`), so they never contain anything from a real machine.
+The screenshots and GIFs are recorded with [VHS](https://github.com/charmbracelet/vhs) in a Docker container with made-up data (user `alex`, clusters `shop-stage` / `shop-prod`), so they never contain anything from a real machine. To re-record them: `tools/demo/make.sh`.
 
 ## License
 

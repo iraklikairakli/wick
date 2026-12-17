@@ -3,6 +3,18 @@
 All notable changes to wick. Versions follow [Semantic Versioning](https://semver.org).
 Each release's notes are taken from this file.
 
+## [Unreleased]
+
+### Added
+- macOS support (beta): Homebrew install, the Nerd Font cask, notifications through Notification Center with sound, and an **Update now** button via `alerter`. Every script also runs on the bash 3.2 that macOS ships.
+- `wick theme` also colors iTerm2 (a `✨ wick` dynamic profile), Ghostty and kitty, on Linux and macOS. `./uninstall.sh` removes these again.
+- `wick update` follows a rewritten published history when you have no commits of your own in the clone.
+- New README demo GIFs and screenshots, recorded with VHS in Docker from made-up data (`tools/demo/make.sh`).
+
+### Fixed
+- The `wick theme` preview now fills the whole preview pane with the theme's background.
+- The greeting falls back to `$USERNAME` when `$USER` is unset (for example in containers).
+
 ## [1.1.0] - 2026-12-17
 
 ### Changed
