@@ -403,12 +403,15 @@ set_opt() {
     dir-history)   var=WICK_DIRHIST ;;
     update-check)  var=WICK_UPDATE_CHECK ;;
     auto-update)   var=WICK_AUTO_UPDATE ;;
+    k8s-prompt)    var=WICK_K8S_PROMPT ;;
     ai)            var=WICK_AI ;;
     ai-model)      var=WICK_AI_MODEL ;;
     *) echo "unknown key: $key" >&2; keys; return 1 ;;
   esac
   if [ "$var" = WICK_LANG ]; then
     [[ "$val" == en || "$val" == ka ]] || { echo "lang must be en or ka" >&2; return 1; }
+  elif [ "$var" = WICK_K8S_PROMPT ]; then
+    [[ "$val" == typing || "$val" == always ]] || { echo "k8s-prompt must be typing or always" >&2; return 1; }
   elif [ "$var" = WICK_AI ]; then
     [[ "$val" == claude || "$val" == codex ]] || { echo "ai must be claude or codex" >&2; return 1; }
   elif [ "$var" = WICK_AI_MODEL ]; then
@@ -433,7 +436,7 @@ keys() {
 keys:  lang en|ka · greeting on|off · notify on|off · sound on|off
        notify-always on|off · notify-idle on|off · k8s on|off · cost on|off
        prod-guard on|off · dir-history on|off · update-check on|off · auto-update on|off
-       ai claude|codex · ai-model <name>|default   (e.g. ai-model sonnet)
+       k8s-prompt typing|always · ai claude|codex · ai-model <name>|default   (e.g. ai-model sonnet)
 EOF
 }
 

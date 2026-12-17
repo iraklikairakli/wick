@@ -65,6 +65,7 @@ Running `./install.sh` again is safe. It updates files without duplicating anyth
 | | |
 |---|---|
 | **Prod guard** | On a production context, `kubectl delete/apply/scale/rollout restart/…` and `helm install/upgrade/uninstall/…` ask `continue? [y/N]` first. Read-only commands, `--dry-run` and scripts are never interrupted. |
+| **☸ when it matters** | The kube context is global, so the prompt doesn't show it everywhere. It appears as you start typing `kubectl`, `helm`, `k9s` or an alias for one, so you see where a command will go before you press Enter. `wick set k8s-prompt always` shows it all the time. |
 | **Prod at a glance** | Production contexts show as `🔥 ☸ name` in red in the prompt, the greeting and the Claude status line. |
 | **Short names** | EKS ARNs (`arn:aws:eks:…:cluster/name`) are shown as just `name`. |
 
@@ -129,6 +130,7 @@ WICK_NOTIFY_ALWAYS=0          # 1 = notify even while a terminal is focused
 WICK_NOTIFY_IDLE=0            # 1 = also notify on "Claude is waiting for your input"
 WICK_SL_K8S=1                 # Kubernetes context in the Claude status line
 WICK_SL_COST=1                # estimated cost in the Claude status line
+WICK_K8S_PROMPT=typing        # ☸ in the prompt: typing (while you type kubectl/helm/…) | always
 WICK_PROD_GUARD=1             # confirm mutating kubectl/helm on production
 WICK_DIRHIST=1                # remember commands per directory (here, Alt+R)
 WICK_UPDATE_CHECK=1           # daily background check for new releases
@@ -175,7 +177,7 @@ This restores your GNOME Terminal profile, `~/.zshrc`, `starship.toml`, the Clau
 ## Development
 
 ```bash
-tests/run.sh    # ~300 checks in a throw-away $HOME
+tests/run.sh    # ~310 checks in a throw-away $HOME
 ```
 
 The tests cover the status line, notifications, Codex config editing, the install, reinstall and uninstall round trip, zsh startup in a real pty, the prod guard, themes and updates. They need bash, zsh, jq, git and python3.

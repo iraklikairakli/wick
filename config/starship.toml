@@ -196,6 +196,9 @@ renamed = "»${count} "
 
 [kubernetes]
 disabled = false
+# shown only while you type kubectl / helm / k9s … (wick.zsh sets the variable);
+# `wick set k8s-prompt always` shows it all the time
+detect_env_vars = ["WICK_K8S_SHOW"]
 symbol = "☸ "
 style = "bold sapphire"
 format = "[$symbol$context( \\($namespace\\))]($style) "

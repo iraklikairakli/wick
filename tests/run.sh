@@ -498,6 +498,21 @@ fi
 out=$(KUBECONFIG="$SANDBOX/arn-kube" PATH="$SANDBOX/kbin:$PATH" zsh -i -c 'kubectl delete pod x' </dev/null 2>&1 | strip)
 has "guard: never blocks scripts" "$out" "RAN delete pod x"
 
+# ☸ only while typing a Kubernetes command
+out=$(zsh -i -c 'alias kgp="kubectl get pods"; for l in "kubectl get pods" "k get no" "helm list" "kgp" "FOO=1 kubectl x" "sudo k9s" "echo kubectl" "ls" ""; do _wick_k8s_wants "$l" && print -r -- "yes:$l" || print -r -- "no:$l"; done' 2>&1)
+eq "k8s-prompt: which lines count" "$(grep -c '^yes:' <<<"$out")/$(grep -c '^no:' <<<"$out")" "6/3"
+has "…'echo kubectl' doesn't" "$out" "no:echo kubectl"
+if command -v script >/dev/null && command -v starship >/dev/null; then
+  ktyped() { printf '%s' "$1" | KUBECONFIG="$SANDBOX/arn-stage" PATH="$SANDBOX/kbin:$PATH" TERM=xterm-256color script -qc 'zsh -i' /dev/null 2>&1 | strip | grep -c '☸ shop-stage'; }
+  "$TG" set greeting off >/dev/null
+  eq "k8s-prompt: hidden for other commands" "$(ktyped $'echo hi\nexit\n')" "0"
+  [ "$(ktyped $'kubectl get pods\nexit\n')" -gt 0 ] && ok "k8s-prompt: shown while typing kubectl" || no "k8s-prompt: not shown for kubectl"
+  "$TG" set k8s-prompt always >/dev/null
+  [ "$(ktyped $'echo hi\nexit\n')" -gt 0 ] && ok "k8s-prompt always: shown everywhere" || no "k8s-prompt always"
+  "$TG" set k8s-prompt typing >/dev/null; "$TG" set greeting on >/dev/null
+fi
+"$TG" set k8s-prompt sometimes >/dev/null 2>&1; [ $? -ne 0 ] && ok "k8s-prompt rejects junk" || no "k8s-prompt accepted junk"
+
 # per-directory history
 DH="$HOME/.local/share/wick/dirhist"; rm -f "$DH"; mkdir -p "$SANDBOX/dh/sub"
 if command -v script >/dev/null; then
@@ -528,7 +543,7 @@ out=$("$TG" doctor 2>&1 | strip); has "doctor shows the AI" "$out" "codex · Cod
 "$TG" set ai claude >/dev/null; rm -f "$SANDBOX/bin/codex"
 out=$(zsh -i -c 'print -r -- $WICK_OS_ICON' 2>&1); [ -n "$out" ] && ok "OS icon computed once at startup" || no "WICK_OS_ICON empty"
 if command -v starship >/dev/null; then
-  out=$(cd "$SANDBOX/proj" && WICK_OS_ICON=X STARSHIP_CONFIG="$REPO/config/starship.toml" KUBECONFIG="$SANDBOX/arn-kube" starship prompt --status 137 2>&1 | strip)
+  out=$(cd "$SANDBOX/proj" && WICK_K8S_SHOW=1 WICK_OS_ICON=X STARSHIP_CONFIG="$REPO/config/starship.toml" KUBECONFIG="$SANDBOX/arn-kube" starship prompt --status 137 2>&1 | strip)
   hasnt "starship.toml: no warnings" "$out" "WARN"; has "starship: exit code explained" "$out" "✘ 137"
   has "starship: prod context 🔥" "$out" "🔥 ☸ shop-prod"; has "starship: OS icon from env" "$out" "X "
 fi
@@ -586,6 +601,7 @@ sec "updates"
 export HOME="$SANDBOX/uphome"; mkdir -p "$HOME"
 U="$SANDBOX/up"; mkdir -p "$U"
 cp -a "$REPO" "$U/src" && rm -rf "$U/src/tests/.tmp" 2>/dev/null
+git -C "$U/src" tag -l | xargs -r git -C "$U/src" tag -d >/dev/null   # start with no releases
 git -C "$U/src" add -A >/dev/null 2>&1
 git -C "$U/src" -c user.name=t -c user.email=t@t commit -qm "test snapshot" --allow-empty
 git clone -q --bare "$U/src" "$U/remote.git"

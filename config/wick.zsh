@@ -259,6 +259,37 @@ if [[ -o zle ]]; then
   zle -N _wick_ai_widget;   bindkey '^[e' _wick_ai_widget     # Alt+E
 fi
 
+# ── ☸ in the prompt only while you type a Kubernetes command ────────
+# The kube context is global (kubectl uses it from any directory), so instead of
+# showing it everywhere, the prompt redraws with ☸ as soon as the line starts
+# with kubectl / helm / k9s … or an alias for one. WICK_K8S_PROMPT=always: always.
+typeset -ga WICK_K8S_CMDS=(kubectl k helm k9s kubectx kubens stern kustomize oc flux argocd)
+if [[ ${WICK_K8S_PROMPT:-typing} == always ]]; then
+  export WICK_K8S_SHOW=1
+else
+  unset WICK_K8S_SHOW
+  function _wick_k8s_wants {   # is the first command word a Kubernetes tool?
+    local -a w=(${(z)1}); local c
+    while (( $#w )) && [[ $w[1] == (*=*|sudo|command|noglob|time|env) ]]; do shift w; done
+    c=${w[1]-}; [[ -n $c ]] || return 1
+    (( ${WICK_K8S_CMDS[(Ie)$c]} )) && return 0
+    [[ -n ${aliases[$c]-} ]] && (( ${WICK_K8S_CMDS[(Ie)${${(z)aliases[$c]}[1]}]} ))
+  }
+  function _wick_k8s_watch {
+    local want=0; _wick_k8s_wants "$BUFFER" && want=1
+    if (( want != ${+WICK_K8S_SHOW} )); then
+      if (( want )); then export WICK_K8S_SHOW=1; else unset WICK_K8S_SHOW; fi
+      zle reset-prompt
+    fi
+  }
+  function _wick_k8s_reset { unset WICK_K8S_SHOW }   # every new prompt starts without ☸
+  if [[ -o zle ]]; then
+    autoload -Uz add-zle-hook-widget add-zsh-hook
+    add-zle-hook-widget line-pre-redraw _wick_k8s_watch
+    add-zsh-hook precmd _wick_k8s_reset
+  fi
+fi
+
 # ── prompt ──────────────────────────────────────────────────────────
 # OS icon worked out once here, so starship doesn't read /etc/os-release on every prompt
 if [[ -z $WICK_OS_ICON ]]; then

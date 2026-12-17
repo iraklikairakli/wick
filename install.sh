@@ -121,6 +121,7 @@ settings=(
   "WICK_NOTIFY_IDLE=0|1 = also notify on 'Claude is waiting for your input'"
   "WICK_SL_K8S=1|1 = Kubernetes context in the Claude status line"
   "WICK_SL_COST=1|1 = ≈API cost estimate in the Claude status line"
+  "WICK_K8S_PROMPT=typing|☸ in the prompt: typing = while you type kubectl/helm/k9s … · always"
   "WICK_PROD_GUARD=1|1 = confirm mutating kubectl/helm on a prod context"
   "WICK_DIRHIST=1|1 = remember commands per directory (here, Alt+R)"
   "WICK_AI=claude|AI behind \`ai\` and Alt+E: claude (Claude Code) | codex"
