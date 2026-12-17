@@ -17,6 +17,29 @@ STATE="$DEST/state"
 P=$'\033[38;2;203;166;247m' G=$'\033[38;2;166;227;161m' Y=$'\033[38;2;249;226;175m'
 Rd=$'\033[38;2;243;139;168m' D=$'\033[38;2;108;112;134m' Bo=$'\033[1m' R=$'\033[0m'
 have() { command -v "$1" >/dev/null 2>&1; }
+OS=$(uname -s)
+
+# ── portability: GNU (Linux) and BSD (macOS) tools, bash ≥ 3.2 ──────
+# sed -i differs between GNU and BSD: rewrite through a temp file instead
+# (cat > keeps the file's permissions and any symlink pointing at it)
+sedi() { local t rc; t=$(mktemp) || return 1; sed "$1" "$2" > "$t" && cat "$t" > "$2"; rc=$?; rm -f "$t"; return $rc; }
+# timeout(1) is GNU-only; macOS has perl
+with_timeout() {  # $1=seconds
+  local s=$1; shift
+  if have timeout; then timeout "$s" "$@"
+  elif have gtimeout; then gtimeout "$s" "$@"
+  else perl -e 'alarm shift; exec @ARGV or exit 127' "$s" "$@"; fi
+}
+# the directory this script lives in (readlink -f is missing on older macOS)
+self_dir() {
+  local p=$0 l
+  while [ -L "$p" ]; do l=$(readlink "$p"); case $l in /*) p=$l ;; *) p=$(dirname "$p")/$l ;; esac; done
+  (cd "$(dirname "$p")" && pwd)
+}
+now_ms() {  # GNU date knows %N; BSD date prints a literal N
+  local n; n=$(date +%s%N)
+  case $n in *N) perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000' ;; *) echo $(( n / 1000000 )) ;; esac
+}
 
 usage() { sed -n '3,11p' "$0" | sed 's/^# \{0,1\}//'; }
 
@@ -42,7 +65,10 @@ doctor() {
   have jq && pass "jq" || bad "jq (required by the status line & notifications)"
   have starship && pass "starship $(starship --version 2>/dev/null | head -n1 | awk '{print $2}')" || bad "starship not found"
   local t; for t in fzf bat eza zoxide fd btop; do have "$t" && pass "$t" || meh "$t not installed (optional)"; done
-  if have fc-list; then
+  if [ "$OS" = Darwin ]; then
+    grep -q "DejaVuSansMNerdFont" <<<"$(ls "$HOME/Library/Fonts" /Library/Fonts 2>/dev/null)" && pass "Nerd Font" \
+      || meh "DejaVuSansM Nerd Font not found — brew install --cask font-dejavu-sans-mono-nerd-font"
+  elif have fc-list; then
     grep -q "DejaVuSansM Nerd Font" <<<"$(fc-list 2>/dev/null)" && pass "Nerd Font" || meh "DejaVuSansM Nerd Font not found — icons may show as boxes"
   fi
 
@@ -91,8 +117,14 @@ doctor() {
               || meh "$eng is not installed — ai won't work (wick set ai claude|codex)"
 
   sect "Notifications"
-  have notify-send && pass "notify-send" || meh "notify-send missing (apt install libnotify-bin)"
-  have paplay && pass "paplay (sound)" || meh "paplay missing (apt install pulseaudio-utils)"
+  if [ "$OS" = Darwin ]; then
+    have osascript && pass "osascript (notifications)" || bad "osascript missing"
+    have afplay && pass "afplay (sound)" || meh "afplay missing"
+    have alerter && pass "alerter (Update button)" || meh "no Update button in update notifications (brew install vjeantet/tap/alerter)"
+  else
+    have notify-send && pass "notify-send" || meh "notify-send missing (apt install libnotify-bin)"
+    have paplay && pass "paplay (sound)" || meh "paplay missing (apt install pulseaudio-utils)"
+  fi
   if [ -n "${WAYLAND_DISPLAY:-}" ]; then
     meh "Wayland session: can't detect a focused terminal, so you'll be notified even while looking"
   fi
@@ -106,7 +138,7 @@ doctor() {
 # ── preview ─────────────────────────────────────────────────────────
 preview() {
   local sl="$DEST/claude/statusline.sh"
-  [ -x "$sl" ] || sl="$(dirname "$(readlink -f "$0")")/../claude/statusline.sh"
+  [ -x "$sl" ] || sl="$(self_dir)/../claude/statusline.sh"
   local now; now=$(date +%s)
   local pct
   for pct in 12 63 91; do
@@ -124,7 +156,7 @@ preview() {
 
 # ── bench ───────────────────────────────────────────────────────────
 bench() {
-  ms() { local s e; s=$(date +%s%N); "$@" >/dev/null 2>&1 </dev/null; e=$(date +%s%N); echo $(( (e - s) / 1000000 )); }
+  ms() { local s e; s=$(now_ms); "$@" >/dev/null 2>&1 </dev/null; e=$(now_ms); echo $(( e - s )); }
   best() { local b=999999 t; for _ in 1 2 3 4 5; do t=$(ms "$@"); (( t < b )) && b=$t; done; echo "$b"; }
   grade() {  # $1=ms $2=great-below $3=ok-below
     if   (( $1 < $2 )); then printf '%s%4d ms ⚡%s' "$G" "$1" "$R"
@@ -136,7 +168,7 @@ bench() {
   if have starship; then
     printf '  prompt after each command   %s\n' "$(grade "$(best env WICK_OS_ICON=x starship prompt)" 30 100)"
     printf '\n  %sslowest prompt parts:%s\n' "$D" "$R"
-    starship timings 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk -F' - ' 'NF >= 2 && $2 ~ /ms/ { gsub(/^ +| +$/, "", $1); gsub(/ /, "", $2); printf "    %-16s %s\n", $1, $2 }' | head -n 4
+    starship timings 2>/dev/null | sed $'s/\033\\[[0-9;]*m//g' | awk -F' - ' 'NF >= 2 && $2 ~ /ms/ { gsub(/^ +| +$/, "", $1); gsub(/ /, "", $2); printf "    %-16s %s\n", $1, $2 }' | head -n 4
   fi
   if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     printf '\n  git status here             %s\n' "$(grade "$(best git --no-optional-locks status --porcelain)" 30 150)"
@@ -149,36 +181,38 @@ bench() {
 # ── themes ──────────────────────────────────────────────────────────
 theme_dir() {
   if [ -d "$DEST/themes" ]; then printf '%s' "$DEST/themes"
-  else printf '%s' "$(dirname "$(readlink -f "$0")")/../themes"; fi
+  else printf '%s' "$(self_dir)/../themes"; fi
 }
-declare -A T
-load_theme() {  # $1=id → T[key]=value
+# theme keys become plain variables (T_bg, T_red, …) — no associative arrays, so
+# this also runs on the bash 3.2 that macOS ships
+load_theme() {  # $1=id → T_<key>=value
   local f k v; f="$(theme_dir)/$1.theme"
   [ -f "$f" ] || return 1
-  T=(); while IFS='=' read -r k v; do [ -n "$k" ] && T[$k]=$v; done < "$f"
+  unset "${!T_@}"
+  while IFS='=' read -r k v; do [[ $k =~ ^[a-z0-9_]+$ ]] && printf -v "T_$k" '%s' "$v"; done < "$f"
 }
 fgc() { local x=${1#\#}; printf '\033[38;2;%d;%d;%dm' "0x${x:0:2}" "0x${x:2:2}" "0x${x:4:2}"; }
 bgc() { local x=${1#\#}; printf '\033[48;2;%d;%d;%dm' "0x${x:0:2}" "0x${x:2:2}" "0x${x:4:2}"; }
 
 theme_preview() {  # draws a little terminal in the theme's own colors
   load_theme "$1" || return 1
-  local B; B=$(bgc "${T[bg]}")
+  local B; B=$(bgc "${T_bg}")
   local w=58 line
   row() { printf '%s %s\033[K%s\n' "$B" "$1" "$R"; }
   printf '%s\033[K%s\n' "$B" "$R"
-  row "$(fgc "${T[mauve]}")${Bo}  ${T[name]}${R}${B}  $(fgc "${T[overlay1]}")${T[kind]}"
+  row "$(fgc "${T_mauve}")${Bo}  ${T_name}${R}${B}  $(fgc "${T_overlay1}")${T_kind}"
   printf '%s\033[K%s\n' "$B" "$R"
-  row "$(fgc "${T[peach]}")${Bo}●${R}${B} $(fgc "${T[blue]}")${Bo}~/projects/api${R}${B} $(fgc "${T[mauve]}")${Bo} main${R}${B} $(fgc "${T[yellow]}")✎2 ?1 ${R}${B}$(fgc "${T[sapphire]}")${Bo}☸ stage${R}${B}  $(fgc "${T[overlay1]}")20:14"
-  row "$(fgc "${T[green]}")${Bo}❯${R}${B} $(fgc "${T[text]}")kubectl get pods"
-  row "$(fgc "${T[overlay1]}")NAME            STATUS     AGE"
-  row "$(fgc "${T[text]}")api-7f9c        $(fgc "${T[green]}")Running$(fgc "${T[text]}")    3d"
-  row "$(fgc "${T[text]}")worker-2b1a     $(fgc "${T[red]}")CrashLoop$(fgc "${T[text]}")  5m"
-  row "$(fgc "${T[red]}")${Bo}✘ 1 ERROR${R}${B} $(fgc "${T[red]}")${Bo}🔥 ☸ shop-prod${R}${B}"
-  row "$(fgc "${T[red]}")${Bo}❯${R}${B} $(fgc "${T[text]}")ai restart the api deployment"
+  row "$(fgc "${T_peach}")${Bo}●${R}${B} $(fgc "${T_blue}")${Bo}~/projects/api${R}${B} $(fgc "${T_mauve}")${Bo} main${R}${B} $(fgc "${T_yellow}")✎2 ?1 ${R}${B}$(fgc "${T_sapphire}")${Bo}☸ stage${R}${B}  $(fgc "${T_overlay1}")20:14"
+  row "$(fgc "${T_green}")${Bo}❯${R}${B} $(fgc "${T_text}")kubectl get pods"
+  row "$(fgc "${T_overlay1}")NAME            STATUS     AGE"
+  row "$(fgc "${T_text}")api-7f9c        $(fgc "${T_green}")Running$(fgc "${T_text}")    3d"
+  row "$(fgc "${T_text}")worker-2b1a     $(fgc "${T_red}")CrashLoop$(fgc "${T_text}")  5m"
+  row "$(fgc "${T_red}")${Bo}✘ 1 ERROR${R}${B} $(fgc "${T_red}")${Bo}🔥 ☸ shop-prod${R}${B}"
+  row "$(fgc "${T_red}")${Bo}❯${R}${B} $(fgc "${T_text}")ai restart the api deployment"
   printf '%s\033[K%s\n' "$B" "$R"
-  row "$(fgc "${T[mauve]}")${Bo}󰚩 Opus${R}${B} $(fgc "${T[lavender]}")◐ medium $(fgc "${T[overlay1]}")│ $(fgc "${T[green]}")▰▰▰▱▱▱▱▱▱▱ 31% $(fgc "${T[overlay1]}")│ $(fgc "${T[peach]}")≈\$1.20"
+  row "$(fgc "${T_mauve}")${Bo}󰚩 Opus${R}${B} $(fgc "${T_lavender}")◐ medium $(fgc "${T_overlay1}")│ $(fgc "${T_green}")▰▰▰▱▱▱▱▱▱▱ 31% $(fgc "${T_overlay1}")│ $(fgc "${T_peach}")≈\$1.20"
   printf '%s\033[K%s\n' "$B" "$R"
-  local sw="" c; IFS=',' read -ra pal <<<"${T[ansi]}"
+  local sw="" c; IFS=',' read -ra pal <<<"${T_ansi}"
   for c in "${pal[@]:0:8}"; do sw+="$(bgc "$c")    "; done; row "$sw$B"
   sw=""; for c in "${pal[@]:8:8}"; do sw+="$(bgc "$c")    "; done; row "$sw$B"
   printf '%s\033[K%s\n' "$B" "$R"
@@ -186,40 +220,101 @@ theme_preview() {  # draws a little terminal in the theme's own colors
 
 apply_theme() {  # $1=id
   load_theme "$1" || { echo "unknown theme: $1  (wick theme list)" >&2; return 1; }
-  local id=$1 k
+  local id=$1 k v
   # 1. colors for wick.zsh, the Claude status line and fzf
   {
     printf '# wick — active theme (written by `wick theme`)\n'
-    printf 'WICK_THEME=%s\nWICK_BAT_THEME=%s\n' "$id" "${T[bat]}"
+    printf 'WICK_THEME=%s\nWICK_BAT_THEME=%s\n' "$id" "${T_bat}"
     for k in rosewater pink mauve red peach yellow green teal sky sapphire blue lavender text overlay1 surface1 bg fg; do
-      printf 'WICK_C_%s=%s\n' "$k" "${T[$k]}"
+      v="T_$k"; printf 'WICK_C_%s=%s\n' "$k" "${!v}"
     done
     printf "WICK_FZF_COLORS='bg+:%s,spinner:%s,hl:%s,fg:%s,header:%s,info:%s,pointer:%s,marker:%s,fg+:%s,prompt:%s,hl+:%s,border:%s'\n" \
-      "${T[surface1]}" "${T[rosewater]}" "${T[red]}" "${T[text]}" "${T[red]}" "${T[mauve]}" "${T[rosewater]}" "${T[lavender]}" "${T[text]}" "${T[mauve]}" "${T[red]}" "${T[blue]}"
+      "${T_surface1}" "${T_rosewater}" "${T_red}" "${T_text}" "${T_red}" "${T_mauve}" "${T_rosewater}" "${T_lavender}" "${T_text}" "${T_mauve}" "${T_red}" "${T_blue}"
   } > "$DEST/theme.sh.tmp" && mv -f "$DEST/theme.sh.tmp" "$DEST/theme.sh"
   # 2. starship palette (ours only; the "installed" copy too, so updates don't see it as your edit)
   local f
   for f in "$HOME/.config/starship.toml" "$STATE/starship.installed.toml"; do
     [ -f "$f" ] && grep -q '^# wick — ' "$f" && grep -q "^\[palettes\.$id\]" "$f" && \
-      sed -i "s/^palette = \".*\"/palette = \"$id\"/" "$f"
+      sedi "s/^palette = \".*\"/palette = \"$id\"/" "$f"
   done
   # 3. GNOME Terminal profile — open windows change instantly
   if [ -f "$STATE/gnome-profile-id" ] && have dconf; then
     local p="/org/gnome/terminal/legacy/profiles:/:$(cat "$STATE/gnome-profile-id")/" pal
-    pal="[$(sed "s/#[0-9a-fA-F]\{6\}/'&'/g" <<<"${T[ansi]}" | sed 's/,/, /g')]"
-    dconf write "${p}background-color" "'${T[bg]}'"
-    dconf write "${p}foreground-color" "'${T[fg]}'"
-    dconf write "${p}cursor-background-color" "'${T[cursor]}'"
-    dconf write "${p}cursor-foreground-color" "'${T[bg]}'"
-    dconf write "${p}highlight-background-color" "'${T[sel]}'"
-    dconf write "${p}highlight-foreground-color" "'${T[fg]}'"
+    pal="[$(sed "s/#[0-9a-fA-F]\{6\}/'&'/g" <<<"${T_ansi}" | sed 's/,/, /g')]"
+    dconf write "${p}background-color" "'${T_bg}'"
+    dconf write "${p}foreground-color" "'${T_fg}'"
+    dconf write "${p}cursor-background-color" "'${T_cursor}'"
+    dconf write "${p}cursor-foreground-color" "'${T_bg}'"
+    dconf write "${p}highlight-background-color" "'${T_sel}'"
+    dconf write "${p}highlight-foreground-color" "'${T_fg}'"
     dconf write "${p}palette" "$pal"
   fi
-  # 4. remember it
+  # 4. iTerm2 · Ghostty · kitty (Linux and macOS) — only the ones you have
+  iterm_theme; ghostty_theme; kitty_theme
+  # 5. remember it
   if [ -f "$CFG" ]; then
-    if grep -q '^WICK_THEME=' "$CFG"; then sed -i "s/^WICK_THEME=[^[:space:]#]*/WICK_THEME=$id/" "$CFG"
+    if grep -q '^WICK_THEME=' "$CFG"; then sedi "s/^WICK_THEME=[^[:space:]#]*/WICK_THEME=$id/" "$CFG"
     else printf 'WICK_THEME=%-11s # color theme — wick theme\n' "$id" >> "$CFG"; fi
   fi
+}
+
+# ── terminal colors beyond GNOME ────────────────────────────────────
+# ours = a "# wick: …" comment line followed by the setting (these configs only
+# allow whole-line comments). Added once, only if you have no such setting yet.
+conf_line() {  # $1=file $2=regex of the setting $3=line to add · 0 = it's ours
+  grep -q '^# wick: ' "$1" 2>/dev/null && return 0
+  if grep -qE "$2" "$1" 2>/dev/null; then return 1; fi
+  mkdir -p "$(dirname "$1")"
+  if [ -s "$1" ] && [ -n "$(tail -c1 "$1")" ]; then echo >> "$1"; printf '%s\n' "$1" >> "$STATE/term-configs-nonl"; fi
+  printf '# wick: colors from `wick theme` (remove both lines to stop)\n%s\n' "$3" >> "$1"
+  printf '%s\n' "$1" >> "$STATE/term-configs"
+}
+hexes() { tr ',' '\n' <<<"$T_ansi"; }
+
+# iTerm2 (macOS): a Dynamic Profile "✨ wick" — iTerm2 reloads it by itself
+iterm_theme() {
+  [ "$OS" = Darwin ] || return 0
+  local sup="$HOME/Library/Application Support/iTerm2"
+  [ -d "$sup" ] || [ -d /Applications/iTerm.app ] || return 0
+  have jq || return 0
+  mkdir -p "$sup/DynamicProfiles" "$STATE"
+  jq -n --arg ansi "$T_ansi" --arg bg "$T_bg" --arg fg "$T_fg" --arg cur "$T_cursor" --arg sel "$T_sel" '
+    def hx: ascii_downcase | explode | map(if . >= 97 then . - 87 else . - 48 end) | .[0] * 16 + .[1];
+    def c: ltrimstr("#") as $h | {"Color Space": "sRGB", "Alpha Component": 1,
+      "Red Component": (($h[0:2] | hx) / 255), "Green Component": (($h[2:4] | hx) / 255),
+      "Blue Component": (($h[4:6] | hx) / 255)};
+    {Profiles: [{Name: "✨ wick", Guid: "wick-terminal-profile", "Normal Font": "DejaVuSansMNFM 13",
+       "Background Color": ($bg | c), "Foreground Color": ($fg | c), "Bold Color": ($fg | c),
+       "Cursor Color": ($cur | c), "Cursor Text Color": ($bg | c),
+       "Selection Color": ($sel | c), "Selected Text Color": ($fg | c)}
+      + ([$ansi | split(",") | to_entries[] | {key: "Ansi \(.key) Color", value: (.value | c)}] | from_entries)]}
+  ' > "$STATE/iterm.json" && mv -f "$STATE/iterm.json" "$sup/DynamicProfiles/wick.json"
+}
+
+# Ghostty: a theme file + `theme = wick` in its config; SIGUSR2 = reload now
+ghostty_theme() {
+  local dir="${XDG_CONFIG_HOME:-$HOME/.config}/ghostty"
+  have ghostty || [ -d "$dir" ] || [ -d /Applications/Ghostty.app ] || return 0
+  mkdir -p "$dir/themes"
+  { printf 'background = %s\nforeground = %s\ncursor-color = %s\n' "$T_bg" "$T_fg" "$T_cursor"
+    printf 'selection-background = %s\nselection-foreground = %s\n' "$T_sel" "$T_fg"
+    hexes | awk '{ printf "palette = %d=%s\n", NR - 1, $0 }'
+  } > "$dir/themes/wick"
+  conf_line "$dir/config" '^[[:space:]]*theme[[:space:]]*=' 'theme = wick' &&
+    { pkill -USR2 -x ghostty 2>/dev/null || true; }
+}
+
+# kitty: an include file; SIGUSR1 = reload now
+kitty_theme() {
+  local dir="${XDG_CONFIG_HOME:-$HOME/.config}/kitty"
+  have kitty || [ -d "$dir" ] || return 0
+  mkdir -p "$dir"
+  { printf 'background %s\nforeground %s\ncursor %s\ncursor_text_color %s\n' "$T_bg" "$T_fg" "$T_cursor" "$T_bg"
+    printf 'selection_background %s\nselection_foreground %s\n' "$T_sel" "$T_fg"
+    hexes | awk '{ printf "color%d %s\n", NR - 1, $0 }'
+  } > "$dir/wick-theme.conf"
+  conf_line "$dir/kitty.conf" '^[[:space:]]*include[[:space:]]+wick-theme\.conf' 'include wick-theme.conf' &&
+    { pkill -USR1 -x kitty 2>/dev/null || true; }
 }
 
 theme() {
@@ -229,9 +324,9 @@ theme() {
       local f id cur=${WICK_THEME:-catppuccin-mocha}
       for f in "$dir"/*.theme; do
         id=$(basename "$f" .theme); load_theme "$id"
-        local sw="" c; IFS=',' read -ra pal <<<"${T[ansi]}"
+        local sw="" c; IFS=',' read -ra pal <<<"${T_ansi}"
         for c in "${pal[@]:1:6}"; do sw+="$(bgc "$c")  "; done
-        printf ' %s %-18s %s%s  %s%s%s\n' "$([ "$id" = "$cur" ] && echo "$G●$R" || echo ' ')" "$id" "$(bgc "${T[bg]}")  $sw" "$R" "$D" "${T[name]}" "$R"
+        printf ' %s %-18s %s%s  %s%s%s\n' "$([ "$id" = "$cur" ] && echo "$G●$R" || echo ' ')" "$id" "$(bgc "${T_bg}")  $sw" "$R" "$D" "${T_name}" "$R"
       done ;;
     _preview) theme_preview "$2" ;;
     "")
@@ -249,7 +344,7 @@ theme() {
     *)
       apply_theme "$1" || return 1
       printf '%s✓%s theme %s%s%s — terminal colors changed now; prompt, fzf & Claude status line: new terminals (or exec zsh)\n' \
-        "$G" "$R" "$Bo" "${T[name]}" "$R" ;;
+        "$G" "$R" "$Bo" "${T_name}" "$R" ;;
   esac
 }
 
@@ -265,7 +360,7 @@ fetch_target() {
   local repo=$1 up tag
   up=$(git -C "$repo" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) || return 2
   GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=10" \
-    timeout 60 git -C "$repo" fetch --quiet --tags "${up%%/*}" >/dev/null 2>&1 || return 2
+    with_timeout 60 git -C "$repo" fetch --quiet --tags "${up%%/*}" >/dev/null 2>&1 || return 2
   tag=$(git -C "$repo" tag -l 'v[0-9]*' --sort=-v:refname --merged "$up" 2>/dev/null | head -n1)
   if [ -n "$tag" ]; then UP_LABEL=$tag; UP_SHA=$(git -C "$repo" rev-parse "$tag^{commit}" 2>/dev/null)
   else UP_LABEL=""; UP_SHA=$(git -C "$repo" rev-parse "$up" 2>/dev/null); fi
@@ -288,6 +383,42 @@ check_updates() {
   rm -f "$STATE/update-available" "$STATE/update-version"; return 1
 }
 
+# ── desktop notifications: notify-send (Linux) · osascript / alerter (macOS) ─
+desk() {  # $1=title $2=body [$3=warn] — a plain notification, no buttons
+  [ "${WICK_NOTIFY:-1}" = 1 ] || return 0
+  if [ "$OS" = Darwin ]; then
+    osascript -e 'on run a' -e 'display notification (item 2 of a) with title (item 1 of a)' -e 'end run' \
+      "$1" "$2" >/dev/null 2>&1
+  elif have notify-send; then
+    local b=${2//&/"&amp;"}; b=${b//</"&lt;"}; b=${b//>/"&gt;"}   # Pango markup
+    if [ -n "${3:-}" ]; then notify-send -a wick -i dialog-warning -u critical "$1" "$b" 2>/dev/null
+    else notify-send -a wick -i software-update-available -t 10000 "$1" "$b" 2>/dev/null; fi
+  fi
+}
+# a notification with [$3] [$4] buttons; prints the label clicked (waits up to 6h).
+# Returns 1 when this desktop can't do buttons.
+ask() {
+  if [ "$OS" = Darwin ]; then
+    have alerter || return 1
+    # alerter ≥ 26 takes --flags, older releases -flags
+    if grep -q -- '--close-label' <<<"$(alerter --help 2>&1)"; then
+      with_timeout 21700 alerter --title "$1" --message "$2" --actions "$3" --close-label "$4" \
+        --timeout 21600 --group wick-update 2>/dev/null
+    else
+      with_timeout 21700 alerter -title "$1" -message "$2" -actions "$3" -closeLabel "$4" \
+        -timeout 21600 -group wick-update 2>/dev/null
+    fi
+    return 0
+  fi
+  have notify-send && grep -q -- '--action' <<<"$(notify-send --help 2>/dev/null)" || return 1
+  local act b=${2//&/"&amp;"}; b=${b//</"&lt;"}; b=${b//>/"&gt;"}
+  # notify-send waits and prints the clicked action's NAME (we're detached, so waiting is free)
+  act=$(with_timeout 21600 notify-send -a wick -i software-update-available -A update="$3" -A later="$4" \
+          "$1" "$b" 2>/dev/null)
+  [ "$act" = update ] && printf '%s' "$3"
+  return 0
+}
+
 # run by wick.zsh once a day, in the background: check + one desktop notification per new version
 bgcheck() {
   [ "${WICK_UPDATE_CHECK:-1}" = 1 ] || return 0
@@ -295,7 +426,7 @@ bgcheck() {
   [ "$(cat "$STATE/update-notified" 2>/dev/null)" = "$UP_SHA" ] && return 0
   printf '%s\n' "$UP_SHA" > "$STATE/update-notified"
   if [ "${WICK_AUTO_UPDATE:-0}" = 1 ]; then bg_update; return; fi
-  [ "${WICK_NOTIFY:-1}" = 1 ] && have notify-send || return 0
+  [ "${WICK_NOTIFY:-1}" = 1 ] || return 0
   local n title body line now later act
   n=$(head -n1 "$STATE/update-available")
   if [ "${WICK_LANG:-en}" = ka ]; then
@@ -304,19 +435,30 @@ bgcheck() {
     title="⬆ wick ${UP_LABEL:+$UP_LABEL }update"; body="$n new change(s):"; now="Update now"; later="Later"
   fi
   while IFS= read -r line; do body+=$'\n'"• $line"; done < <(tail -n +2 "$STATE/update-available" | head -n 3)
-  body=${body//&/"&amp;"}; body=${body//</"&lt;"}; body=${body//>/"&gt;"}
-  if notify-send --help 2>/dev/null | grep -q -- '--action'; then
-    # buttons: notify-send waits and prints the clicked action (we're detached, so waiting is free)
-    act=$(timeout 6h notify-send -a wick -i software-update-available -A update="$now" -A later="$later" \
-            "$title" "$body" 2>/dev/null)
-    [ "$act" = update ] && bg_update
+  if act=$(ask "$title" "$body" "$now" "$later"); then
+    [ "$act" = "$now" ] && bg_update
   else
-    notify-send -a wick -i software-update-available -t 15000 "$title" "$body"$'\n\n'"wick update" 2>/dev/null
+    desk "$title" "$body"$'\n\n'"wick update"
   fi
 }
 
 # update without a terminal (the notification button / auto-update), then say how it went
 bg_update() {
+  mkdir "$STATE/update.lock" 2>/dev/null || return 0      # one at a time
+  local ok=0 ver
+  "$DEST/bin/wick" update > "$STATE/update.log" 2>&1 && ok=1
+  rmdir "$STATE/update.lock" 2>/dev/null
+  ver=$(cut -c1-7 "$STATE/version" 2>/dev/null)
+  if [ "$ok" = 1 ]; then
+    if [ "${WICK_LANG:-en}" = ka ]; then desk "✅ wick განახლდა ($ver)" "გახსენი ახალი ტერმინალი"
+    else desk "✅ wick updated ($ver)" "Open a new terminal to use it"; fi
+  else
+    if [ "${WICK_LANG:-en}" = ka ]; then desk "⚠ wick ვერ განახლდა" "გაუშვი ტერმინალში: wick update" warn
+    else desk "⚠ wick update failed" "Run in a terminal: wick update  (log: ~/.config/wick/state/update.log)" warn; fi
+  fi
+}
+
+update() {
   mkdir "$STATE/update.lock" 2>/dev/null || return 0      # one at a time
   local ok=0 ver title body
   "$DEST/bin/wick" update > "$STATE/update.log" 2>&1 && ok=1
@@ -425,7 +567,7 @@ set_opt() {
     esac
   fi
   if grep -q "^$var=" "$CFG"; then
-    sed -i "s/^$var=[^[:space:]#]*/$var=$val/" "$CFG"
+    sedi "s/^$var=[^[:space:]#]*/$var=$val/" "$CFG"
   else
     printf '%s=%s\n' "$var" "$val" >> "$CFG"
   fi

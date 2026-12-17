@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ✨ wick installer — pretty zsh + GNOME Terminal + Claude Code status line
+# ✨ wick installer — pretty zsh + terminal colors + Claude Code status line (Linux & macOS)
 # Usage: ./install.sh [--lang en|ka] [--theme NAME] [--no-packages] [--no-font] [--no-gnome] [--no-claude] [--no-codex]
 set -euo pipefail
 
@@ -39,6 +39,15 @@ ok()   { printf '  %s✓%s %s\n' "$G" "$R" "$*"; }
 warn() { printf '  %s!%s %s\n' "$Y" "$R" "$*"; }
 info() { printf '  %s·%s %s%s%s\n' "$D" "$R" "$D" "$*" "$R"; }
 have() { command -v "$1" >/dev/null 2>&1; }
+OS=$(uname -s)
+# sed -i differs between GNU and BSD sed; this works on both and keeps symlinks
+sedi() { local t; t=$(mktemp); sed "$1" "$2" > "$t" && cat "$t" > "$2"; rm -f "$t"; }
+# Homebrew may not be on PATH yet (fresh Mac, brew just installed)
+if [ "$OS" = Darwin ]; then
+  for b in /opt/homebrew /usr/local; do
+    [ -x "$b/bin/brew" ] && { case ":$PATH:" in *":$b/bin:"*) ;; *) PATH="$b/bin:$PATH" ;; esac; break; }
+  done
+fi
 
 printf '%s%s\n  ✨ wick%s  %scolors · prompt · Claude Code status line%s\n' "$P" "$Bo" "$R" "$D" "$R"
 
@@ -60,7 +69,21 @@ write_over() { cat "$1" > "$2" && rm -f "$1"; }
 # ── 1. packages ─────────────────────────────────────────────────────
 if [ "$DO_PKGS" = 1 ]; then
   step "Packages"
-  if have apt-get; then
+  if [ "$OS" = Darwin ]; then
+    if have brew; then
+      want=(zsh git jq fzf bat fd eza zoxide btop fastfetch starship zsh-autosuggestions zsh-syntax-highlighting)
+      info "brew install ${want[*]}"
+      HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet "${want[@]}" >/dev/null 2>&1 \
+        || { brew update --quiet >/dev/null 2>&1; brew install --quiet "${want[@]}" >/dev/null 2>&1; } \
+        || warn "brew couldn't install everything — run: brew install ${want[*]}"
+      ok "Homebrew packages installed"
+      # notifications with an [Update now] button
+      have alerter || { brew install --quiet vjeantet/tap/alerter >/dev/null 2>&1 && ok "alerter (Update button in notifications)"; } \
+        || info "alerter not installed — update notifications won't have a button"
+    else
+      warn "Homebrew not found — install it from https://brew.sh and re-run (or install zsh, jq, fzf, starship yourself)"
+    fi
+  elif have apt-get; then
     want=(zsh git curl jq fzf bat fd-find eza zoxide btop fastfetch fontconfig xz-utils
           libnotify-bin pulseaudio-utils x11-utils zsh-autosuggestions zsh-syntax-highlighting)
     # update first: on a fresh system (VM, container) the package lists are empty
@@ -90,7 +113,11 @@ fi
 if [ "$DO_FONT" = 1 ]; then
   step "Font (DejaVu Sans Mono Nerd Font — includes Georgian + icons)"
   # (no `cmd | grep -q` under pipefail: grep quits early, cmd gets SIGPIPE, the test fails)
-  if grep -q "DejaVuSansM Nerd Font Mono" <<<"$(fc-list 2>/dev/null)"; then
+  if [ "$OS" = Darwin ]; then
+    if grep -q DejaVuSansMNerdFont <<<"$(ls "$HOME/Library/Fonts" /Library/Fonts 2>/dev/null)"; then ok "already installed"
+    elif have brew && brew install --quiet --cask font-dejavu-sans-mono-nerd-font >/dev/null 2>&1; then ok "installed (Homebrew)"
+    else warn "couldn't install it — brew install --cask font-dejavu-sans-mono-nerd-font"; fi
+  elif grep -q "DejaVuSansM Nerd Font Mono" <<<"$(fc-list 2>/dev/null)"; then
     ok "already installed"
   else
     fdir="$HOME/.local/share/fonts/wick"
@@ -131,7 +158,7 @@ settings=(
   "WICK_UPDATE_CHECK=1|1 = check for wick updates once a day (in the background)"
 )
 if [ -f "$DEST/config.sh" ]; then
-  sed -i "s/^WICK_LANG=[a-z]*/WICK_LANG=$LANG_OPT/" "$DEST/config.sh"
+  sedi "s/^WICK_LANG=[a-z]*/WICK_LANG=$LANG_OPT/" "$DEST/config.sh"
   added=0
   for kv in "${settings[@]}"; do
     grep -q "^${kv%%=*}=" "$DEST/config.sh" && continue
@@ -159,7 +186,7 @@ if [ -f "$sst" ] && grep -q "^# wick — " "$sst" && [ -f "$STATE/starship.insta
   cp "$REPO/config/starship.toml" "$DEST/starship.toml.new"
   warn "you edited ~/.config/starship.toml — kept it; the new default is in $DEST/starship.toml.new"
 else
-  install -D -m 644 "$REPO/config/starship.toml" "$sst"
+  mkdir -p "$(dirname "$sst")"; install -m 644 "$REPO/config/starship.toml" "$sst"
   cp "$REPO/config/starship.toml" "$STATE/starship.installed.toml"
   ok "starship prompt"
 fi
@@ -183,7 +210,11 @@ if [ "$(basename "${SHELL:-}")" != zsh ]; then
 fi
 
 # ── 4. GNOME Terminal profile ───────────────────────────────────────
-if [ "$DO_GNOME" = 1 ]; then
+if [ "$DO_GNOME" = 1 ] && [ "$OS" = Darwin ]; then
+  step "Terminal colors"
+  info "iTerm2: a '✨ wick' profile follows your theme — make it the default in Settings → Profiles"
+  info "Ghostty and kitty follow it automatically · Terminal.app: the prompt is themed, the background isn't"
+elif [ "$DO_GNOME" = 1 ]; then
   step "GNOME Terminal (Catppuccin Mocha profile)"
   if have gsettings && have dconf && grep -qx org.gnome.Terminal.ProfilesList <<<"$(gsettings list-schemas 2>/dev/null)"; then
     base=/org/gnome/terminal/legacy/profiles:
@@ -294,7 +325,8 @@ if [ "$DO_CODEX" = 1 ] && { [ -d "$CODEX_DIR" ] || have codex; }; then
     case $rc in
       0) ok "$cf"; [ -n "$notes" ] && while IFS= read -r n; do info "$n"; done <<<"$notes" ;;
       2) warn "$cf is not valid TOML — left untouched (fix it and re-run)" ;;
-      3) warn "Codex step needs Python ≥ 3.11 (or: sudo apt install python3-tomli) — skipped" ;;
+      3) if [ "$OS" = Darwin ]; then warn "Codex step needs Python ≥ 3.11 (brew install python) — skipped"
+         else warn "Codex step needs Python ≥ 3.11 (or: sudo apt install python3-tomli) — skipped"; fi ;;
       *) warn "could not update $cf: $notes" ;;
     esac
     info "restart Codex to see it"

@@ -19,6 +19,35 @@ jobs:
         run: shellcheck -S error install.sh uninstall.sh bin/wick claude/*.sh
       - name: Tests
         run: tests/run.sh < /dev/null
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Dependencies
+        run: brew install --quiet starship fzf bash
+      - name: Scripts run on the bash 3.2 that macOS ships
+        # every `#!/usr/bin/env bash` script now finds /bin/bash first
+        run: |
+          mkdir -p "$RUNNER_TEMP/bash32" && ln -s /bin/bash "$RUNNER_TEMP/bash32/bash"
+          echo "$RUNNER_TEMP/bash32" >> "$GITHUB_PATH"
+      - name: Secure zsh completion dirs
+        run: zsh -fc 'autoload -Uz compaudit; compaudit 2>/dev/null' | xargs sudo chmod g-w,o-w 2>/dev/null || true
+      - name: Tests
+        run: |
+          env bash --version | head -n1
+          "$(brew --prefix)/bin/bash" tests/run.sh < /dev/null
+  macos-install:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: The real installer (Homebrew packages, font, alerter)
+        run: PATH="/bin:$PATH" ./install.sh --lang en < /dev/null
+      - name: wick doctor
+        run: |
+          zsh -i -c 'wick doctor' | tee doctor.txt
+          grep -q "All essentials OK\|Everything looks great" doctor.txt
   docker:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

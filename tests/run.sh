@@ -22,11 +22,19 @@ no()   { fail=$((fail + 1)); printf '  %s✗ %s%s\n' "$Rd" "$1" "$R"; [ -n "${2:
            local m="${2:-}"; m=${m//'%'/'%25'}; m=${m//$'\r'/}; m=${m//$'\n'/'%0A'}
            printf '::error title=%s · %s::%s\n' "$section" "$1" "${m:0:900}"
          fi; }
-strip(){ sed 's/\x1b\[[0-9;]*m//g'; }
+strip(){ sed $'s/\033\\[[0-9;]*m//g'; }
 has()  { [[ "$2" == *"$3"* ]] && ok "$1" || no "$1" "expected to contain: $3 | got: $2"; }
 hasnt(){ [[ "$2" != *"$3"* ]] && ok "$1" || no "$1" "expected NOT to contain: $3 | got: $2"; }
 eq()   { [ "$2" = "$3" ] && ok "$1" || no "$1" "expected: $3 | got: $2"; }
 sl()   { "$SL" | strip; }
+
+# ── Linux (GNU) and macOS (BSD) differences ──
+IS_MAC=0; [ "$(uname -s)" = Darwin ] && IS_MAC=1
+now_ms() { local n; n=$(date +%s%N); case $n in *N) perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000' ;; *) echo $(( n / 1000000 )) ;; esac; }
+hm()     { date -d "@$1" "+${2:-%H:%M}" 2>/dev/null || date -r "$1" "+${2:-%H:%M}"; }      # epoch → local time
+age2d()  { python3 -c 'import os,sys,time; t=time.time()-172800; os.utime(sys.argv[1],(t,t))' "$1"; }  # touch -d '2 days ago'
+perms()  { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+pty()    { if [ "$IS_MAC" = 1 ]; then script -q /dev/null sh -c "$1"; else script -qec "$1" /dev/null; fi; }   # run under a terminal
 
 # ════════════════════════════════════════════════════════════════════
 sec "status line"
@@ -51,14 +59,14 @@ has "dirty count"              "$out" "✎2"
 has "k8s context (no kubectl)" "$out" "☸ prod-eu"
 has "context bar"              "$out" "▰▰▰▰▰▱▱▱▱▱ 42%"
 has "lines changed"            "$out" "+120 -14"
-has "5h limit + reset"         "$out" "5h 36% ↻$(date -d "@$((now+3600))" +%H:%M)"
+has "5h limit + reset"         "$out" "5h 36% ↻$(hm $((now+3600)))"
 has "7d limit"                 "$out" "7d 91%"
 has "cost"                     "$out" "≈\$1.50"
 has "duration ≥1h"             "$out" "1h30m"
 raw=$("$SL" <<<"$full")
 has "7d ≥80% is red"           "$raw" $'\033[38;2;243;139;168m\033[1m91%'
 
-out=$(KUBECONFIG=/nonexistent sl <<<'{}');    eq  "empty JSON → just the default model" "$out" "$(printf '\U000f06a9') Claude"
+out=$(KUBECONFIG=/nonexistent sl <<<'{}');    eq  "empty JSON → just the default model" "$out" $'\xf3\xb0\x9a\xa9 Claude'
 out=$(sl <<<'not json at all');              has "garbage input doesn't crash" "$out" "Claude"
 out=$(sl <<<'{"model":{"display_name":"X"},"output_style":{"name":"default"}}'); hasnt "default output style hidden" "$out" "✎"
 out=$(sl <<<'{"context_window":{"current_usage":{"input_tokens":50000,"cache_creation_input_tokens":0,"cache_read_input_tokens":50000},"context_window_size":200000}}')
@@ -66,10 +74,15 @@ has "context % computed from tokens" "$out" "50%"
 out=$(sl <<<'{"context_window":{"used_percentage":95}}'); has "≥90% warns" "$out" "95% ⚠"
 out=$(sl <<<'{"context_window":{"used_percentage":130}}'); has "clamped to 100%" "$out" "▰▰▰▰▰▰▰▰▰▰ 100%"
 out=$(sl <<<'{"rate_limits":{"five_hour":{"used_percentage":10,"resets_at":"2030-01-01T15:30:00Z"}}}')
-has "ISO reset time" "$out" "↻$(date -d 2030-01-01T15:30:00Z +%H:%M)"
+has "ISO reset time" "$out" "↻$(hm 1893511800)"
+out=$(sl <<<'{"rate_limits":{"five_hour":{"used_percentage":10,"resets_at":"2030-01-01T15:30:00.250+00:00"}}}')
+has "ISO reset time with fraction & +00:00" "$out" "↻$(hm 1893511800)"
 out=$(sl <<<'{"rate_limits":{"five_hour":{"used_percentage":10,"resets_at":"garbage"}}}')
 has "bad reset time is dropped" "$out" "5h 10%"; hasnt "…without a dangling ↻" "$out" "↻"
 out=$(sl <<<'{"cost":{"total_duration_ms":125000}}'); has "duration <1h" "$out" "2m"
+if [ "$IS_MAC" = 1 ]; then   # what a user on a Mac runs: /bin/bash 3.2
+  out=$(/bin/bash "$SL" <<<"$full" 2>&1 | strip); has "bash 3.2: status line renders" "$out" "Opus 5.5"; hasnt "…without errors" "$out" "bad substitution"
+fi
 out=$(sl <<<"{\"workspace\":{\"current_dir\":\"$HOME/a/b/c/d\"}}"); has "long dir shortened" "$out" "…/c/d"
 out=$(sl <<<"{\"workspace\":{\"current_dir\":\"$HOME\"}}"); has "home shown as ~" "$out" " ~"
 out=$(sl <<<"{\"workspace\":{\"current_dir\":\"${HOME}2/x\"}}"); hasnt "\$HOME prefix only on a / boundary" "$out" "~2"
@@ -88,10 +101,10 @@ out=$(sl <<<"{\"cwd\":\"$SANDBOX/clone\"}"); has "behind upstream" "$out" "⇣1"
 git -C "$SANDBOX/clone" checkout -q --detach HEAD
 sha=$(git -C "$SANDBOX/clone" rev-parse --short=7 HEAD)
 out=$(sl <<<"{\"cwd\":\"$SANDBOX/clone\"}"); has "detached HEAD shows sha" "$out" "➦ $sha"
-out=$(sl <<<'{"cwd":"/"}'); hasnt "no git segment outside a repo" "$out" $'\ue0a0'
-has "dir icon present" "$out" $'\uf07c /'
-out=$(sl <<<'{"cost":{"total_duration_ms":60000}}'); has "duration icon present" "$out" $'\uf43a 1m'
-out=$(sl <<<"{\"cwd\":\"$SANDBOX/proj\"}"); has "git icon present" "$out" $'\ue0a0 feature/x'
+out=$(sl <<<'{"cwd":"/"}'); hasnt "no git segment outside a repo" "$out" $'\xee\x82\xa0'
+has "dir icon present" "$out" $'\xef\x81\xbc /'
+out=$(sl <<<'{"cost":{"total_duration_ms":60000}}'); has "duration icon present" "$out" $'\xef\x90\xba 1m'
+out=$(sl <<<"{\"cwd\":\"$SANDBOX/proj\"}"); has "git icon present" "$out" $'\xee\x82\xa0 feature/x'
 
 # kubeconfig variations
 KUBECONFIG="$SANDBOX/none:$HOME/.kube/config" out=$(KUBECONFIG="$SANDBOX/none:$HOME/.kube/config" sl <<<'{}')
@@ -127,8 +140,8 @@ else
 fi
 
 # speed: it runs on every refresh
-start=$(date +%s%N); for _ in 1 2 3 4 5; do "$SL" <<<"$full" >/dev/null; done
-ms=$(( ($(date +%s%N) - start) / 5000000 ))
+start=$(now_ms); for _ in 1 2 3 4 5; do "$SL" <<<"$full" >/dev/null; done
+ms=$(( ($(now_ms) - start) / 5 ))
 (( ms < 150 )) && ok "fast enough (${ms}ms per render)" || no "too slow: ${ms}ms per render"
 
 # ════════════════════════════════════════════════════════════════════
@@ -138,7 +151,15 @@ cat > "$SANDBOX/bin/notify-send" <<EOF
 printf '%s\n' "\$@" > "$SANDBOX/notified"
 EOF
 printf '#!/bin/sh\necho "$1" > %s/played\n' "$SANDBOX" > "$SANDBOX/bin/paplay"
-chmod +x "$SANDBOX/bin/notify-send" "$SANDBOX/bin/paplay"
+cp "$SANDBOX/bin/paplay" "$SANDBOX/bin/afplay"
+# macOS: osascript's own -e script lines are dropped, the rest (app, title, body) recorded
+cat > "$SANDBOX/bin/osascript" <<EOF
+#!/bin/sh
+while [ "\$1" = -e ]; do shift 2; done
+printf '%s\n' "\$@" > "$SANDBOX/notified"
+EOF
+printf '#!/bin/sh\necho %s\n' "'\"LSDisplayName\"=\"Finder\"'" > "$SANDBOX/bin/lsappinfo"   # no terminal focused
+chmod +x "$SANDBOX/bin/notify-send" "$SANDBOX/bin/paplay" "$SANDBOX/bin/afplay" "$SANDBOX/bin/osascript" "$SANDBOX/bin/lsappinfo"
 notified() { cat "$SANDBOX/notified" 2>/dev/null; }
 run_nt() { rm -f "$SANDBOX/notified" "$SANDBOX/played"; "$NT" <<<"$1"; sleep 0.1; }
 
@@ -157,10 +178,17 @@ T="$SANDBOX/transcript.jsonl"
 run_nt "{\"hook_event_name\":\"Stop\",\"cwd\":\"$SANDBOX/proj\",\"transcript_path\":\"$T\"}"
 n=$(notified)
 has "Stop → title with project" "$n" "✅ Claude is done · proj"
-has "body = first line of last reply, markdown stripped" "$n" "Done — fixed foo &amp; &lt;bar&gt;"
+if [ "$IS_MAC" = 1 ]; then
+  has "body = first line of last reply, markdown stripped" "$n" "Done — fixed foo & <bar>"
+  has "macOS: subtitle = app" "$n" "Claude Code"
+else
+  has "body = first line of last reply, markdown stripped" "$n" "Done — fixed foo &amp; &lt;bar&gt;"
+  has "Stop → normal urgency" "$n" "normal"
+fi
 hasnt "…not the second line" "$n" "second line"
-has "Stop → normal urgency" "$n" "normal"
-if [ -f /usr/share/sounds/freedesktop/stereo/complete.oga ]; then [ -f "$SANDBOX/played" ] && ok "sound played" || no "sound played"; fi
+if [ -f /usr/share/sounds/freedesktop/stereo/complete.oga ] || [ -f /System/Library/Sounds/Glass.aiff ]; then
+  [ -f "$SANDBOX/played" ] && ok "sound played" || no "sound played"
+fi
 
 run_nt "{\"hook_event_name\":\"Stop\",\"cwd\":\"$HOME\"}"
 has "no transcript → default body" "$(notified)" "Your answer is ready"
@@ -173,7 +201,7 @@ eq "long Georgian reply truncated by characters (160)" "${#body}" "160"
 iconv -f UTF-8 -t UTF-8 <<<"$body" >/dev/null 2>&1 && ok "…and still valid UTF-8" || no "truncation broke UTF-8"
 
 run_nt '{"hook_event_name":"Notification","cwd":"/x","message":"Claude needs your permission to use Bash"}'
-has "permission → critical" "$(notified)" "critical"
+[ "$IS_MAC" = 1 ] || has "permission → critical" "$(notified)" "critical"
 has "permission → message" "$(notified)" "needs your permission to use Bash"
 run_nt '{"hook_event_name":"Notification","cwd":"/x","message":"Claude is waiting for your input"}'
 [ -f "$SANDBOX/notified" ] && no "idle reminder skipped (by text)" || ok "idle reminder skipped (by text)"
@@ -202,7 +230,7 @@ rm -f "$SANDBOX/notified"
 "$NT" '{"type":"agent-turn-complete","thread-id":"t","turn-id":"1","cwd":"/w/api","input-messages":["fix it"],"last-assistant-message":"**Fixed** the <bug>\nmore"}' </dev/null; sleep 0.1
 has "codex: title"            "$(notified)" "✅ Codex is done · api"
 has "codex: app name"         "$(notified)" "Codex"
-has "codex: first reply line" "$(notified)" "Fixed the &lt;bug&gt;"
+has "codex: first reply line" "$(notified)" "Fixed the"
 hasnt "codex: no second line" "$(notified)" "more"
 rm -f "$SANDBOX/notified"
 "$NT" '{"type":"agent-turn-complete","cwd":"/w/api"}' </dev/null; sleep 0.1
@@ -329,6 +357,10 @@ echo '{ "broken": ' > "$HOME/.claude-broken/settings.json"
 mkdir -p "$HOME/.codex"
 printf 'model = "gpt-5.6-sol"\n[projects."/home/u"]\ntrust_level = "trusted"\n\n[tui.model_availability_nux]\n"gpt-5.6-sol" = 4\n' > "$HOME/.codex/config.toml"
 cp "$HOME/.codex/config.toml" "$SANDBOX/codexcfg.orig"
+# terminals that read colors from config files: Ghostty (has a config), kitty (just the dir), iTerm2 (macOS)
+mkdir -p "$HOME/.config/ghostty" "$HOME/.config/kitty"; printf 'font-size = 13' > "$HOME/.config/ghostty/config"
+cp "$HOME/.config/ghostty/config" "$SANDBOX/ghostty.orig"
+[ "$IS_MAC" = 1 ] && mkdir -p "$HOME/Library/Application Support/iTerm2"
 cp "$HOME/.zshrc" "$SANDBOX/zshrc.orig"; cp "$HOME/.config/starship.toml" "$SANDBOX/starship.orig"
 cp "$HOME/.claude/settings.json" "$SANDBOX/claude.orig"; cp "$HOME/.claude-broken/settings.json" "$SANDBOX/broken.orig"
 
@@ -360,6 +392,18 @@ toml_ok "$CX" && ok "codex: config.toml valid after install" || no "codex: confi
 has "codex: notify → our script" "$(tq "$CX" 'd["notify"][0]')" "wick/claude/notify.sh"
 [ -x "$(tq "$CX" 'd["notify"][0]' | tr -d '"')" ] && ok "codex: notify script is executable" || no "codex: notify script missing"
 eq "codex: theme" "$(tq "$CX" 'd["tui"]["theme"]')" '"catppuccin-mocha"'
+GH="$HOME/.config/ghostty"
+has "ghostty: config uses the wick theme" "$(cat "$GH/config")" $'font-size = 13\n# wick: '
+grep -q '^theme = wick$' "$GH/config" && ok "ghostty: theme = wick" || no "ghostty: theme line" "$(cat "$GH/config")"
+eq "ghostty: theme file has 16 colors" "$(grep -c '^palette = ' "$GH/themes/wick")" "16"
+grep -q '^background = #1e1e2e$' "$GH/themes/wick" && ok "ghostty: mocha background" || no "ghostty bg" "$(head -2 "$GH/themes/wick")"
+grep -q '^include wick-theme.conf$' "$HOME/.config/kitty/kitty.conf" && ok "kitty: include added" || no "kitty include"
+eq "kitty: 16 colors" "$(grep -c '^color[0-9]* #' "$HOME/.config/kitty/wick-theme.conf")" "16"
+if [ "$IS_MAC" = 1 ]; then
+  IT="$HOME/Library/Application Support/iTerm2/DynamicProfiles/wick.json"
+  eq "iTerm2: dynamic profile" "$(jq -r '.Profiles[0].Name' "$IT" 2>&1)" "✨ wick"
+  eq "iTerm2: background from the theme" "$(jq -c '.Profiles[0]["Background Color"] | [.["Red Component"], .["Blue Component"]] | map(. * 255 | round)' "$IT")" "[30,46]"
+fi
 
 # reinstall: no --lang, no tty → must keep ka; must not duplicate anything
 printf '\nformat = "$directory$character"  # my tweak\n' >> "$HOME/.config/starship.toml"
@@ -423,6 +467,8 @@ PY
 cp "$HOME/.config/wick/state/starship.installed.toml" "$HOME/.config/starship.toml"   # undo the "my tweak" edit
 rm -f "$HOME/.config/wick/starship.toml.new"
 "$TG" theme dracula >/dev/null; eq "theme: applied" "$?" "0"
+grep -q '^background = #282a36$' "$GH/themes/wick" && ok "ghostty follows the theme" || no "ghostty theme not switched"
+eq "…still one theme line" "$(grep -c '^theme = ' "$GH/config")" "1"
 grep -q '^WICK_THEME=dracula$' "$HOME/.config/wick/theme.sh" && ok "theme.sh written" || no "theme.sh"
 grep -q '^palette = "dracula"' "$HOME/.config/starship.toml" && ok "starship palette switched" || no "starship palette" "$(grep ^palette "$HOME/.config/starship.toml")"
 grep -q '^palette = "dracula"' "$HOME/.config/wick/state/starship.installed.toml" && ok "…installed copy too (no false 'you edited it')" || no "installed copy palette"
@@ -451,11 +497,11 @@ has "zsh: kube context"        "$out" "kctx=prod-eu"
 hasnt "zsh: no greeting when stdout isn't a terminal" "$out" "☸ prod-eu"
 hasnt "zsh: no zle noise in non-tty shells" "$out" "can't change option"
 if command -v script >/dev/null; then   # run under a pseudo-terminal
-  out=$(TERM=xterm-256color script -qec 'zsh -i -c true' /dev/null 2>&1 | strip)
+  out=$(TERM=xterm-256color pty 'zsh -i -c true' 2>&1 | strip)
   has "zsh: greeting shown in a terminal" "$out" "☸ prod-eu"
   has "zsh: greeting has the user"        "$out" "$USER"
   hasnt "zsh: no errors in a terminal"    "$out" "error"
-  out=$(KUBECONFIG="$SANDBOX/evil-kube" TERM=xterm-256color script -qec 'zsh -i -c true' /dev/null 2>&1 | strip)
+  out=$(KUBECONFIG="$SANDBOX/evil-kube" TERM=xterm-256color pty 'zsh -i -c true' 2>&1 | strip)
   [ -e "$SANDBOX/kpwn" ] && no "greeting doesn't run \$(…) from kubeconfig" || ok "greeting doesn't run \$(…) from kubeconfig"
   has "greeting shows %n literally" "$out" "prod-%n-"
 fi
@@ -471,17 +517,17 @@ has "zsh: wrapper sets tab title" "$out" "]0;🤖 "
 # lazy nvm: not loaded at startup, loaded (once) by the first `nvm` call
 mkdir -p "$SANDBOX/nvm"
 printf 'echo LOADED >> "%s/nvm.log"\nnvm() { echo "real-nvm:$*"; }\n' "$SANDBOX" > "$SANDBOX/nvm/nvm.sh"
-out=$(NVM_DIR="$SANDBOX/nvm" zsh -i -c 'whence -w nvm; echo start=$(cat '"$SANDBOX"'/nvm.log 2>/dev/null | wc -l); nvm ls a; nvm ls b' 2>&1 | strip)
+out=$(NVM_DIR="$SANDBOX/nvm" zsh -i -c 'whence -w nvm; echo start=$(( $(cat '"$SANDBOX"'/nvm.log 2>/dev/null | wc -l) )); nvm ls a; nvm ls b' 2>&1 | strip)
 has "zsh: nvm stub at startup"         "$out" "nvm: function"
 has "zsh: nvm.sh not sourced at start" "$out" "start=0"
 has "zsh: first nvm call loads it"     "$out" "real-nvm:ls a"
 has "zsh: later calls use the real one" "$out" "real-nvm:ls b"
-eq "zsh: nvm.sh sourced once" "$(wc -l < "$SANDBOX/nvm.log")" "1"
+eq "zsh: nvm.sh sourced once" "$(( $(wc -l < "$SANDBOX/nvm.log") ))" "1"
 out=$(NVM_DIR="$SANDBOX/nvm" zsh -i -c 'source $NVM_DIR/nvm.sh; source $HOME/.config/wick/wick.zsh; nvm x' 2>&1 | strip)
 has "zsh: an eagerly loaded nvm is left alone" "$out" "real-nvm:x"
 # prod guard (needs a terminal: scripts are never blocked)
 mkdir -p "$SANDBOX/kbin"; printf '#!/bin/sh\necho "RAN $*"\n' > "$SANDBOX/kbin/kubectl"; chmod +x "$SANDBOX/kbin/kubectl"
-guard() { printf '%s\n' "$2" | KUBECONFIG=$1 PATH="$SANDBOX/kbin:$PATH" WICK_GREETING=0 TERM=xterm script -qec "zsh -i -c '$3'" /dev/null 2>&1 | strip | tr -d '\r'; }
+guard() { printf '%s\n' "$2" | KUBECONFIG=$1 PATH="$SANDBOX/kbin:$PATH" WICK_GREETING=0 TERM=xterm pty "zsh -i -c '$3'" 2>&1 | strip | tr -d '\r'; }
 if command -v script >/dev/null; then
   out=$(guard "$SANDBOX/arn-kube" n 'kubectl delete pod x'); has "guard: prod delete asks" "$out" "PRODUCTION"; hasnt "guard: 'n' cancels" "$out" "RAN"
   out=$(guard "$SANDBOX/arn-kube" y 'kubectl delete pod x'); has "guard: 'y' runs it" "$out" "RAN delete pod x"
@@ -503,7 +549,7 @@ out=$(zsh -i -c 'alias kgp="kubectl get pods"; for l in "kubectl get pods" "k ge
 eq "k8s-prompt: which lines count" "$(grep -c '^yes:' <<<"$out")/$(grep -c '^no:' <<<"$out")" "6/3"
 has "…'echo kubectl' doesn't" "$out" "no:echo kubectl"
 if command -v script >/dev/null && command -v starship >/dev/null; then
-  ktyped() { printf '%s' "$1" | KUBECONFIG="$SANDBOX/arn-stage" PATH="$SANDBOX/kbin:$PATH" TERM=xterm-256color script -qc 'zsh -i' /dev/null 2>&1 | strip | grep -c '☸ shop-stage'; }
+  ktyped() { printf '%s' "$1" | KUBECONFIG="$SANDBOX/arn-stage" PATH="$SANDBOX/kbin:$PATH" TERM=xterm-256color pty 'zsh -i' 2>&1 | strip | grep -c '☸ shop-stage'; }
   "$TG" set greeting off >/dev/null
   eq "k8s-prompt: hidden for other commands" "$(ktyped $'echo hi\nexit\n')" "0"
   [ "$(ktyped $'kubectl get pods\nexit\n')" -gt 0 ] && ok "k8s-prompt: shown while typing kubectl" || no "k8s-prompt: not shown for kubectl"
@@ -517,8 +563,8 @@ fi
 DH="$HOME/.local/share/wick/dirhist"; rm -f "$DH"; mkdir -p "$SANDBOX/dh/sub"
 if command -v script >/dev/null; then
   printf 'cd %s\necho one\necho two\necho one\n echo secret\ncd sub\necho deep\nhere\nexit\n' "$SANDBOX/dh" |
-    WICK_GREETING=0 TERM=xterm script -qc 'zsh -i' /dev/null >/dev/null 2>&1
-  eq "dirhist: file is private" "$(stat -c %a "$DH" 2>/dev/null)" "600"
+    WICK_GREETING=0 TERM=xterm pty 'zsh -i' >/dev/null 2>&1
+  eq "dirhist: file is private" "$(perms "$DH")" "600"
   hasnt "dirhist: ' cmd' not logged" "$(cat "$DH")" "secret"
   hasnt "dirhist: 'here' itself not logged" "$(cut -f3 "$DH")" "here"
   out=$(cd "$SANDBOX/dh" && zsh -i -c here 2>&1); eq "here: newest first, no dups" "$out" $'cd sub\necho one\necho two'
@@ -549,7 +595,7 @@ if command -v starship >/dev/null; then
 fi
 
 "$TG" set greeting off >/dev/null
-out=$(TERM=xterm-256color script -qec 'zsh -i -c true' /dev/null 2>&1 | strip); hasnt "greeting can be turned off" "$out" "☸"
+out=$(TERM=xterm-256color pty 'zsh -i -c true' 2>&1 | strip); hasnt "greeting can be turned off" "$out" "☸"
 
 # ── uninstall ───────────────────────────────────────────────────────
 log=$("$REPO/uninstall.sh" 2>&1); rc=$?
@@ -557,6 +603,10 @@ eq "uninstall exits 0" "$rc" "0"
 cmp -s "$HOME/.zshrc" "$SANDBOX/zshrc.orig" && ok ".zshrc restored byte-for-byte" || no ".zshrc differs" "$(diff "$SANDBOX/zshrc.orig" "$HOME/.zshrc")"
 cmp -s "$HOME/.codex/config.toml" "$SANDBOX/codexcfg.orig" && ok "codex config.toml restored byte-for-byte" || no "codex config differs" "$(diff "$SANDBOX/codexcfg.orig" "$HOME/.codex/config.toml")"
 cmp -s "$HOME/.config/starship.toml" "$SANDBOX/starship.orig" && ok "starship.toml restored" || no "starship.toml not restored"
+cmp -s "$GH/config" "$SANDBOX/ghostty.orig" && ok "ghostty config restored byte-for-byte" || no "ghostty config differs" "$(cat "$GH/config")"
+[ ! -e "$GH/themes/wick" ] && [ ! -e "$HOME/.config/kitty/wick-theme.conf" ] && ok "ghostty/kitty theme files removed" || no "terminal theme files left"
+[ ! -e "$HOME/.config/kitty/kitty.conf" ] && ok "kitty.conf we created is gone" || no "kitty.conf left" "$(cat "$HOME/.config/kitty/kitty.conf")"
+[ "$IS_MAC" = 1 ] && { [ ! -e "$IT" ] && ok "iTerm2 profile removed" || no "iTerm2 profile left"; }
 eq "settings.json restored (semantically)" "$(jq -S . "$S")" "$(jq -S . "$SANDBOX/claude.orig")"
 [ -L "$HOME/.claude-work/settings.json" ] && ok "symlink still a symlink" || no "symlink replaced"
 eq "symlinked settings restored" "$(jq -c . "$SANDBOX/dotfiles/work-settings.json")" '{"theme":"dark"}'
@@ -601,7 +651,7 @@ sec "updates"
 export HOME="$SANDBOX/uphome"; mkdir -p "$HOME"
 U="$SANDBOX/up"; mkdir -p "$U"
 cp -a "$REPO" "$U/src" && rm -rf "$U/src/tests/.tmp" 2>/dev/null
-git -C "$U/src" tag -l | xargs -r git -C "$U/src" tag -d >/dev/null   # start with no releases
+for t in $(git -C "$U/src" tag -l); do git -C "$U/src" tag -d "$t" >/dev/null; done   # start with no releases
 git -C "$U/src" add -A >/dev/null 2>&1
 git -C "$U/src" -c user.name=t -c user.email=t@t commit -qm "test snapshot" --allow-empty
 git clone -q --bare "$U/src" "$U/remote.git"
@@ -623,16 +673,16 @@ has "bgcheck: desktop notification" "$(notified)" "wick update"
 has "…lists what's new" "$(notified)" "Add a shiny new feature"
 rm -f "$SANDBOX/notified"; "$UTG" _bgcheck; sleep 0.1
 [ -e "$SANDBOX/notified" ] && no "notifies once per version" || ok "notifies once per version"
-out=$(TERM=xterm-256color script -qec 'zsh -i -c true' /dev/null 2>&1 | strip)
+out=$(TERM=xterm-256color pty 'zsh -i -c true' 2>&1 | strip)
 has "new terminal shows the update line" "$out" "⬆ wick: 1 new update"
 # stale check → new terminal spawns the background check
-touch -d '2 days ago' "$ST/last-check"; rm -f "$ST/update-available"
+age2d "$ST/last-check"; rm -f "$ST/update-available"
 zsh -i -c true </dev/null >/dev/null 2>&1; for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$ST/update-available" ] && break; sleep 0.3; done
 [ -s "$ST/update-available" ] && ok "stale check runs in the background" || no "background check didn't run"
-start=$(date +%s%N); touch -d '2 days ago' "$ST/last-check"; zsh -i -c true </dev/null >/dev/null 2>&1
-ms=$(( ($(date +%s%N) - start) / 1000000 )); (( ms < 400 )) && ok "…without slowing startup (${ms}ms)" || no "startup waited for the check: ${ms}ms"
+age2d "$ST/last-check"; start=$(now_ms); zsh -i -c true </dev/null >/dev/null 2>&1
+ms=$(( $(now_ms) - start )); (( ms < 400 )) && ok "…without slowing startup (${ms}ms)" || no "startup waited for the check: ${ms}ms"
 sleep 1
-"$UTG" set update-check off >/dev/null; touch -d '2 days ago' "$ST/last-check"; rm -f "$ST/update-available"
+"$UTG" set update-check off >/dev/null; age2d "$ST/last-check"; rm -f "$ST/update-available"
 zsh -i -c true </dev/null >/dev/null 2>&1; sleep 1
 [ -e "$ST/update-available" ] && no "update-check off is respected" || ok "update-check off is respected"
 "$UTG" set update-check on >/dev/null
@@ -657,10 +707,18 @@ printf '%s\n' "\$@" >> "$SANDBOX/notified"
 case " \$* " in *" -A "*) cat "$SANDBOX/click" 2>/dev/null ;; esac
 EOF2
 chmod +x "$SANDBOX/bin/notify-send"
+# macOS: alerter (new --flag syntax) prints the clicked button's label
+cat > "$SANDBOX/bin/alerter" <<EOF2
+#!/bin/sh
+[ "\$1" = --help ] && { echo "  --close-label VALUE"; exit 0; }
+printf '%s\n' "\$@" >> "$SANDBOX/notified"
+case "\$(cat "$SANDBOX/click" 2>/dev/null)" in update) echo "Update now" ;; later) echo "Later" ;; esac
+EOF2
+[ "$IS_MAC" = 1 ] && chmod +x "$SANDBOX/bin/alerter"
 push_commit() { ( cd "$U/dev" && git pull -q && echo "# $1" >> README.md && git -c user.name=t -c user.email=t@t commit -qam "$1" && git push -q ); }
 push_commit "Second feature"; echo later > "$SANDBOX/click"; rm -f "$SANDBOX/notified"
 before=$(cat "$ST/version"); "$UTG" _bgcheck
-has "button: notification offers Update now" "$(notified)" "update=Update now"
+has "button: notification offers Update now" "$(notified)" "Update now"
 eq "button: 'Later' changes nothing" "$(cat "$ST/version")" "$before"
 push_commit "Third feature"; echo update > "$SANDBOX/click"; rm -f "$SANDBOX/notified"
 "$UTG" _bgcheck
@@ -676,7 +734,7 @@ echo "local edit" >> "$U/src/README.md"; push_commit "Fifth feature"; echo updat
 "$UTG" _bgcheck
 has "button: a failed update is reported" "$(notified)" "update failed"
 git -C "$U/src" checkout -q README.md
-cp "$SANDBOX/notify-send.plain" "$SANDBOX/bin/notify-send"
+cp "$SANDBOX/notify-send.plain" "$SANDBOX/bin/notify-send"; rm -f "$SANDBOX/bin/alerter"
 
 # releases: once there are v* tags, users get the newest release — not every commit
 "$UTG" update >/dev/null 2>&1
@@ -685,7 +743,7 @@ push_commit "Unreleased work in progress"
 rm -f "$ST/update-notified" "$SANDBOX/notified"; "$UTG" _bgcheck
 eq "release: update points at the tag" "$(cat "$ST/update-version" 2>/dev/null)" "v9.9.9"
 has "release: notification names the version" "$(notified)" "wick v9.9.9 update"
-out=$(TERM=xterm-256color script -qec 'zsh -i -c true' /dev/null 2>&1 | strip); has "release: banner names the version" "$out" "⬆ wick v9.9.9:"
+out=$(TERM=xterm-256color pty 'zsh -i -c true' 2>&1 | strip); has "release: banner names the version" "$out" "⬆ wick v9.9.9:"
 out=$("$UTG" update 2>&1 | strip); has "release: what's new in v9.9.9" "$out" "What's new in v9.9.9"
 eq "release: installs the tag, not main's tip" "$(cat "$ST/version")" "$(git -C "$U/dev" rev-parse 'v9.9.9^{commit}')"
 out=$("$UTG" version 2>&1 | strip); has "release: version shows VERSION" "$out" "wick $(cat "$REPO/VERSION")"; has "…and up to date" "$out" "up to date"

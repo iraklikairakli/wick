@@ -2,6 +2,7 @@
 # wick — Claude Code status line (Catppuccin Mocha)
 # Claude Code pipes a JSON blob on stdin; we print one colored line.
 # Runs on every refresh, so it is kept cheap: one jq call, one git call, no kubectl.
+# Plain bash 3.2 (macOS) compatible: no \u escapes, no negative indexes, no assoc arrays.
 [ -f "$HOME/.config/wick/config.sh" ] && . "$HOME/.config/wick/config.sh"
 
 input=$(cat)
@@ -10,6 +11,9 @@ input=$(cat)
 eval "$(jq -r '
   def s: if . == null then "" else tostring end;
   def num: if type == "number" then floor | tostring else "" end;
+  def epoch: if type == "number" then floor | tostring
+             elif type == "string" then (try (sub("\\.[0-9]+"; "") | sub("(\\+00:?00)$"; "Z") | fromdateiso8601 | tostring) catch .)
+             else "" end;
   @sh "model=\(.model.display_name | s)",
   @sh "effort=\(.effort | if type == "object" then .level else . end | s)",
   @sh "fast=\(.fast_mode | if type == "object" then .enabled else . end | s)",
@@ -27,9 +31,9 @@ eval "$(jq -r '
             | if $u != null and ($c.context_window_size // 0) > 0 then $u * 100 / $c.context_window_size else null end)
         | num)",
   @sh "h5=\(.rate_limits.five_hour.used_percentage | num)",
-  @sh "h5_reset=\(.rate_limits.five_hour.resets_at | s)",
+  @sh "h5_reset=\(.rate_limits.five_hour.resets_at | epoch)",
   @sh "d7=\(.rate_limits.seven_day.used_percentage | num)",
-  @sh "d7_reset=\(.rate_limits.seven_day.resets_at | s)"
+  @sh "d7_reset=\(.rate_limits.seven_day.resets_at | epoch)"
 ' <<<"$input" 2>/dev/null)"
 
 # ── colors (from the active theme; no subshells — this runs on every refresh) ─
@@ -48,7 +52,7 @@ level() {  # $1=percent used → $LV = color (green <50, yellow <80, red)
 }
 
 # ── model · effort · fast · output style ────────────────────────────
-out="${MAUVE}${B}"$'\U000f06a9'" ${model:-Claude}${R}"
+out="${MAUVE}${B}"$'\xf3\xb0\x9a\xa9'" ${model:-Claude}${R}"
 if [ -n "$effort" ]; then
   case "$effort" in
     low)        e="○" ;;
@@ -67,8 +71,8 @@ if [ -n "$dir" ]; then
   short=$dir
   [[ "$short" == "$HOME" || "$short" == "$HOME"/* ]] && short="~${short#"$HOME"}"
   IFS='/' read -ra parts <<<"$short"
-  (( ${#parts[@]} > 3 )) && short="…/${parts[-2]}/${parts[-1]}"
-  out+="${SEP}${BLUE}"$'\uf07c'" ${short}${R}"
+  n=${#parts[@]}; (( n > 3 )) && short="…/${parts[n-2]}/${parts[n-1]}"
+  out+="${SEP}${BLUE}"$'\xef\x81\xbc'" ${short}${R}"
 fi
 
 # ── git: branch (or short sha) · ⇡ahead ⇣behind · ✎changed ──────────
@@ -87,7 +91,7 @@ if [ -n "$dir" ] && gs=$(git -C "$dir" --no-optional-locks status --porcelain=v2
     branch="➦ ${oid:0:7}"
   fi
   if [ -n "$branch" ]; then
-    g="${PINK}"$'\ue0a0'" ${branch}"
+    g="${PINK}"$'\xee\x82\xa0'" ${branch}"
     (( ahead > 0 ))  && g+=" ${SAPP}⇡${ahead}"
     (( behind > 0 )) && g+=" ${SAPP}⇣${behind}"
     (( dirty > 0 ))  && g+=" ${YELLOW}✎${dirty}"
@@ -135,8 +139,9 @@ lim() {  # $1=label $2=used% $3=reset (epoch seconds or ISO date) $4=date format
   [ -z "$2" ] && return
   local r="" when=""
   if [ -n "$3" ]; then
-    if [[ "$3" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then when=$(date -d "@${3%.*}" "+$4" 2>/dev/null)
-    else when=$(date -d "$3" "+$4" 2>/dev/null); fi
+    if [[ "$3" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+      when=$(date -d "@${3%.*}" "+$4" 2>/dev/null || date -r "${3%.*}" "+$4" 2>/dev/null)
+    else when=$(date -d "$3" "+$4" 2>/dev/null); fi     # other ISO forms: GNU date only
     [ -n "$when" ] && r=" ${DIM}↻${when}"
   fi
   level "$2"; out+="${SEP}${DIM}$1 ${LV}${B}${2}%${R}${r}${R}"
@@ -151,7 +156,7 @@ fi
 if [ -n "$dur_ms" ]; then
   m=$(( dur_ms / 60000 ))
   if (( m >= 60 )); then t="$((m/60))h$((m%60))m"; else t="${m}m"; fi
-  out+="${SEP}${DIM}"$'\uf43a'" ${t}${R}"
+  out+="${SEP}${DIM}"$'\xef\x90\xba'" ${t}${R}"
 fi
 
 printf '%s' "$out"

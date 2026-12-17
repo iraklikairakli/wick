@@ -34,16 +34,22 @@ if [ "$event" = Notification ] && [ "${WICK_NOTIFY_IDLE:-0}" != 1 ]; then
   [ -z "$ntype" ] && [[ "$message" == *"waiting for your input"* ]] && exit 0
 fi
 
-# Skip if a terminal is the focused window (X11 only; on Wayland we can't tell).
-if [ "${WICK_NOTIFY_ALWAYS:-0}" != "1" ] && [ -n "${DISPLAY:-}" ] && command -v xprop >/dev/null; then
+# Skip if a terminal is the focused window (macOS, X11; on Wayland we can't tell).
+TERMS='terminal|iterm|kitty|alacritty|ghostty|wezterm|konsole|tilix|terminator|xterm|foot|warp|hyper|tabby'
+mac=0; [ "$(uname -s)" = Darwin ] && mac=1
+if [ "${WICK_NOTIFY_ALWAYS:-0}" != "1" ] && [ "$mac" = 1 ] && command -v lsappinfo >/dev/null; then
+  # the frontmost app, without the Accessibility permission System Events would need
+  grep -qiE "$TERMS" <<<"$(lsappinfo info -only name "$(lsappinfo front 2>/dev/null)" 2>/dev/null)" && exit 0
+elif [ "${WICK_NOTIFY_ALWAYS:-0}" != "1" ] && [ -n "${DISPLAY:-}" ] && command -v xprop >/dev/null; then
   win=$(xprop -root _NET_ACTIVE_WINDOW 2>/dev/null | awk '{print $NF}')
   if [ -n "$win" ] && [ "$win" != "0x0" ]; then
     cls=$(xprop -id "$win" WM_CLASS 2>/dev/null)
-    grep -qiE 'terminal|kitty|alacritty|ghostty|wezterm|konsole|tilix|terminator|xterm|foot|warp' <<<"$cls" && exit 0
+    grep -qiE "$TERMS" <<<"$cls" && exit 0
   fi
 fi
 
-sounds=/usr/share/sounds/freedesktop/stereo
+sounds=/usr/share/sounds/freedesktop/stereo snd_done=complete.oga snd_wait=message-new-instant.oga
+[ "$mac" = 1 ] && sounds=/System/Library/Sounds snd_done=Glass.aiff snd_wait=Ping.aiff
 if [ "${WICK_LANG:-en}" = "ka" ]; then
   t_done="✅ $agent დაასრულა"; m_done="პასუხი მზადაა"; t_wait="🔔 $agent გელოდება"
 else
@@ -69,10 +75,10 @@ last_reply() {
 case "$event" in
   Stop)
     title="$t_done · $proj"; body=$(last_reply); body=${body:-$m_done}
-    sound="$sounds/complete.oga"; urgency=normal ;;
+    sound="$sounds/$snd_done"; urgency=normal ;;
   Notification)
     title="$t_wait · $proj"; body=$message
-    sound="$sounds/message-new-instant.oga"; urgency=critical ;;
+    sound="$sounds/$snd_wait"; urgency=critical ;;
   *) exit 0 ;;
 esac
 
@@ -80,8 +86,15 @@ esac
 # (replacements are quoted: in bash ≥5.2 a bare & there means "the matched text")
 esc() { local s=${1//&/"&amp;"}; s=${s//</"&lt;"}; printf '%s' "${s//>/"&gt;"}"; }
 
-command -v notify-send >/dev/null && \
-  notify-send -a "${agent/Claude/Claude Code}" -i utilities-terminal -u "$urgency" -t 8000 "$title" "$(esc "$body")" 2>/dev/null
-[ "${WICK_SOUND:-1}" = "1" ] && command -v paplay >/dev/null && [ -f "$sound" ] && \
-  (paplay "$sound" >/dev/null 2>&1 &)
+if [ "$mac" = 1 ]; then
+  osascript -e 'on run a' -e 'display notification (item 3 of a) with title (item 2 of a) subtitle (item 1 of a)' -e 'end run' \
+    "${agent/Claude/Claude Code}" "$title" "$body" >/dev/null 2>&1
+  play=afplay
+else
+  command -v notify-send >/dev/null && \
+    notify-send -a "${agent/Claude/Claude Code}" -i utilities-terminal -u "$urgency" -t 8000 "$title" "$(esc "$body")" 2>/dev/null
+  play=paplay
+fi
+[ "${WICK_SOUND:-1}" = "1" ] && command -v "$play" >/dev/null && [ -f "$sound" ] && \
+  ("$play" "$sound" >/dev/null 2>&1 &)
 exit 0

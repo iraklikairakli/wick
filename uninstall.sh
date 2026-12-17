@@ -21,6 +21,7 @@ step() { printf '\n%s%s▸ %s%s\n' "$P" "$Bo" "$*" "$R"; }
 ok()   { printf '  %s✓%s %s\n' "$G" "$R" "$*"; }
 warn() { printf '  %s!%s %s\n' "$Y" "$R" "$*"; }
 have() { command -v "$1" >/dev/null 2>&1; }
+sedi() { local t; t=$(mktemp); sed "$1" "$2" > "$t" && cat "$t" > "$2"; rm -f "$t"; }
 
 printf '%s%s\n  ✨ wick — uninstall%s\n' "$P" "$Bo" "$R"
 [ -d "$DEST" ] || { warn "wick is not installed (no $DEST)"; exit 0; }
@@ -29,10 +30,10 @@ printf '%s%s\n  ✨ wick — uninstall%s\n' "$P" "$Bo" "$R"
 step "Shell"
 if [ -f "$HOME/.zshrc" ] && grep -q "# wick$" "$HOME/.zshrc"; then
   cp "$HOME/.zshrc" "$HOME/.zshrc.before-wick-uninstall"
-  sed -i '/# wick$/d' "$HOME/.zshrc"
+  sedi '/# wick$/d' "$HOME/.zshrc"
   # we added a newline to a file that had none — take it back off
   if [ -f "$STATE/zshrc-added-newline" ] && [ -s "$HOME/.zshrc" ] && [ -z "$(tail -c1 "$HOME/.zshrc")" ]; then
-    truncate -s -1 "$HOME/.zshrc"
+    perl -e 'truncate $ARGV[0], (-s $ARGV[0]) - 1' "$HOME/.zshrc"
   fi
   ok "removed the wick line from ~/.zshrc"
 fi
@@ -65,9 +66,27 @@ if [ -f "$STATE/gnome-profile-id" ] && have gsettings && have dconf; then
 fi
 css="$HOME/.config/gtk-3.0/gtk.css"
 if [ -f "$css" ] && grep -q "wick:start" "$css"; then
-  sed -i '/wick:start/,/wick:end/d' "$css"
+  sedi '/wick:start/,/wick:end/d' "$css"
   [ -s "$css" ] || rm -f "$css"
   ok "removed window padding"
+fi
+
+# ── iTerm2 · Ghostty · kitty ────────────────────────────────────────
+it="$HOME/Library/Application Support/iTerm2/DynamicProfiles/wick.json"
+[ -f "$it" ] && rm -f "$it" && ok "removed the iTerm2 '✨ wick' profile"
+gt="${XDG_CONFIG_HOME:-$HOME/.config}/ghostty/themes/wick" kt="${XDG_CONFIG_HOME:-$HOME/.config}/kitty/wick-theme.conf"
+[ -f "$gt" ] && rm -f "$gt" && rmdir "$(dirname "$gt")" 2>/dev/null; [ -f "$kt" ] && rm -f "$kt"
+if [ -f "$STATE/term-configs" ]; then
+  while IFS= read -r f; do   # drop our comment line and the one setting after it
+    [ -f "$f" ] && grep -q '^# wick: ' "$f" || continue
+    sedi '/^# wick: /{N;d;}' "$f"
+    # we added a newline to a file that had none — take it back off
+    if grep -qxF "$f" "$STATE/term-configs-nonl" 2>/dev/null && [ -s "$f" ] && [ -z "$(tail -c1 "$f")" ]; then
+      perl -e 'truncate $ARGV[0], (-s $ARGV[0]) - 1' "$f"
+    fi
+    [ -s "$f" ] || rm -f "$f"
+    ok "${f/#$HOME/~}: wick colors removed"
+  done < <(awk '!seen[$0]++' "$STATE/term-configs")
 fi
 
 # ── Claude Code ─────────────────────────────────────────────────────
@@ -129,4 +148,4 @@ else
 fi
 
 printf '\n%s%s  Done.%s Open a new terminal window and restart Claude Code.\n' "$G" "$Bo" "$R"
-printf '  %sApt packages (fzf, bat, eza, …) were left installed.%s\n\n' "$D" "$R"
+printf '  %sPackages (fzf, bat, eza, …) were left installed.%s\n\n' "$D" "$R"

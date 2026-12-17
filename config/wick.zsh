@@ -2,6 +2,16 @@
 # Sourced from ~/.zshrc. Settings live in ~/.config/wick/config.sh
 [ -f "$HOME/.config/wick/config.sh" ] && source "$HOME/.config/wick/config.sh"
 [ -f "$HOME/.config/wick/theme.sh" ]  && source "$HOME/.config/wick/theme.sh"   # wick theme
+# macOS: Homebrew on PATH even if ~/.zprofile doesn't run `brew shellenv` (no fork)
+if [[ $OSTYPE == darwin* ]]; then
+  for _b in /opt/homebrew /usr/local; do
+    [[ -x $_b/bin/brew ]] || continue
+    (( ${path[(Ie)$_b/bin]} )) || path=($_b/bin $_b/sbin $path)
+    export HOMEBREW_PREFIX=${HOMEBREW_PREFIX:-$_b}; break
+  done
+  unset _b
+  export CLICOLOR=1          # colored BSD ls when eza isn't there
+fi
 export PATH="$HOME/.local/bin:$PATH"
 
 # ── oh-my-zsh extras (only if oh-my-zsh is present) ─────────────────
@@ -95,14 +105,16 @@ bindkey '^[OH'    beginning-of-line;  bindkey '^[OF'    end-of-line
 bindkey '^[[3~'   delete-char
 
 # ── autosuggestions / syntax highlighting (if not loaded already) ───
-if ! (( $+functions[_zsh_autosuggest_start] )); then
-  [[ -f /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]] && \
-    source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
-fi
-if [[ -z "$ZSH_HIGHLIGHT_VERSION" ]]; then
-  [[ -f /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] && \
-    source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
-fi
+# (apt puts them in /usr/share, Homebrew in $HOMEBREW_PREFIX/share)
+for _d in /usr/share ${HOMEBREW_PREFIX:+$HOMEBREW_PREFIX/share}; do
+  if ! (( $+functions[_zsh_autosuggest_start] )) && [[ -f $_d/zsh-autosuggestions/zsh-autosuggestions.zsh ]]; then
+    source $_d/zsh-autosuggestions/zsh-autosuggestions.zsh
+  fi
+  if [[ -z "$ZSH_HIGHLIGHT_VERSION" && -f $_d/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]]; then
+    source $_d/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+  fi
+done
+unset _d
 
 # ── Claude Code: tab title = 🤖 project ─────────────────────────────
 # Usage from your own wrappers:  _wick_claude <label> "$@"
@@ -194,7 +206,7 @@ fi
 function here {
   local rec=0 n=20; [[ $1 == -r ]] && { rec=1; shift }; [[ $1 == <-> ]] && n=$1
   [[ -s $_WICK_DIRHIST ]] || { print -u2 "no directory history yet"; return 1 }
-  tac $_WICK_DIRHIST | D=$PWD R=$rec awk -F'\t' '
+  { if (( $+commands[tac] )); then tac $_WICK_DIRHIST; else tail -r $_WICK_DIRHIST; fi } | D=$PWD R=$rec awk -F'\t' '
     BEGIN { d = ENVIRON["D"]; r = ENVIRON["R"] }
     ($2 == d || (r == 1 && index($2, (d == "/" ? d : d "/")) == 1)) && !seen[$3]++ { print $3 }' | head -n $n
 }
