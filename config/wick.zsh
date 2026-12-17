@@ -322,7 +322,7 @@ if [[ -o interactive && -t 1 && "${WICK_GREETING:-1}" == 1 && -z "$TMUX" && "$TE
       elif (( h < 18 )); then g="🌤️  Good afternoon"
       else                    g="🌙 Good evening"; fi
     fi
-    local line="%F{${WICK_C_mauve:-#cba6f7}}${g}, %B${USER//\%/%%}%b%f  %F{${WICK_C_overlay1:-#6c7086}}·%f  %F{${WICK_C_blue:-#89b4fa}}$(date '+%H:%M')%f"
+    local line="%F{${WICK_C_mauve:-#cba6f7}}${g}, %B${${USER:-$USERNAME}//\%/%%}%b%f  %F{${WICK_C_overlay1:-#6c7086}}·%f  %F{${WICK_C_blue:-#89b4fa}}$(date '+%H:%M')%f"
     k8s=$(_wick_kctx)
     print -nP "$line"
     # the context name comes from kubeconfig: print it raw (no %-escapes, no $(…) via PROMPT_SUBST)
