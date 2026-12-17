@@ -3,6 +3,14 @@
 All notable changes to wick. Versions follow [Semantic Versioning](https://semver.org).
 Each release's notes are taken from this file.
 
+## [1.1.0] - 2026-12-17
+
+### Changed
+- The kube context (☸) no longer shows in every directory. It is global, so it appeared to belong to whatever folder you were in. Now it appears as soon as you start typing `kubectl`, `helm`, `k9s`, `kubectx`, `kubens`, `stern`, `kustomize`, `oc`, `flux`, `argocd`, or an alias for one of them, so you see where a command will go before you press Enter. To show it all the time, run `wick set k8s-prompt always`.
+
+### Fixed
+- zsh no longer stops to ask "Ignore insecure directories and continue?" when a completion directory is group-writable.
+
 ## [1.0.0] - 2026-12-17
 
 The first public release.
