@@ -326,7 +326,7 @@ theme() {
         id=$(basename "$f" .theme); load_theme "$id"
         local sw="" c; IFS=',' read -ra pal <<<"${T_ansi}"
         for c in "${pal[@]:1:6}"; do sw+="$(bgc "$c")  "; done
-        printf ' %s %-18s %s%s  %s%s%s\n' "$([ "$id" = "$cur" ] && echo "$G●$R" || echo ' ')" "$id" "$(bgc "${T_bg}")  $sw" "$R" "$D" "${T_name}" "$R"
+        printf ' %s %-18s %s%s  %s%s%s\n' "$([ "$id" = "$cur" ] && echo "${G}●${R}" || echo ' ')" "$id" "$(bgc "${T_bg}")  $sw" "$R" "$D" "${T_name}" "$R"
       done ;;
     _preview) theme_preview "$2" ;;
     "")

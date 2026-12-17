@@ -8,6 +8,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SANDBOX=$(mktemp -d)
 trap 'rm -rf "$SANDBOX"' EXIT
 export HOME="$SANDBOX/home" XDG_CACHE_HOME="$SANDBOX/home/.cache"
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME   # CI runners set these; keep everything in the sandbox
 unset CLAUDE_CONFIG_DIR CODEX_HOME KUBECONFIG DISPLAY WAYLAND_DISPLAY TMUX TERM_PROGRAM
 mkdir -p "$HOME" "$SANDBOX/bin"
 export PATH="$SANDBOX/bin:$PATH"
@@ -34,10 +35,19 @@ now_ms() { local n; n=$(date +%s%N); case $n in *N) perl -MTime::HiRes=time -e '
 hm()     { date -d "@$1" "+${2:-%H:%M}" 2>/dev/null || date -r "$1" "+${2:-%H:%M}"; }      # epoch → local time
 age2d()  { python3 -c 'import os,sys,time; t=time.time()-172800; os.utime(sys.argv[1],(t,t))' "$1"; }  # touch -d '2 days ago'
 perms()  { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
-pty()    { if [ "$IS_MAC" = 1 ]; then script -q /dev/null sh -c "$1"; else script -qec "$1" /dev/null; fi; }   # run under a terminal
+# run under a terminal. BSD script pushes all piped input (and an EOF) into the terminal at
+# once, before zsh is ready, so typed input is fed a moment later and EOF only at the end
+pty() {
+  if [ "$IS_MAC" = 0 ]; then script -qec "$1" /dev/null
+  elif [ -p /dev/stdin ]; then { sleep 2; cat; sleep 3; } | script -q /dev/null sh -c "$1"
+  else script -q /dev/null sh -c "$1"; fi
+}
 
 # ════════════════════════════════════════════════════════════════════
 sec "status line"
+# macOS's bash 3.2 reads "$G●" as a variable named "G●" (UTF-8 bytes count as letters there)
+bad=$(LC_ALL=C grep -nE '\$[A-Za-z_][A-Za-z0-9_]*'$'[\x80-\xff]' "$REPO"/bin/wick "$REPO"/install.sh "$REPO"/uninstall.sh "$REPO"/claude/*.sh)
+eq "no \$var directly followed by a non-ASCII character" "$bad" ""
 git init -q "$SANDBOX/proj" && git -C "$SANDBOX/proj" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 git -C "$SANDBOX/proj" branch -q -M feature/x
 echo hi > "$SANDBOX/proj/a.txt"; echo hi > "$SANDBOX/proj/b.txt"
