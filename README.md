@@ -129,6 +129,7 @@ Terminal colors change immediately in **GNOME Terminal**, **Ghostty** and **kitt
 | `wick preview` | Render the Claude Code status line with sample data |
 | `wick notify-test` | Send a test notification |
 | `wick config` | Open `config.sh` in `$EDITOR` |
+| `wick gnome` | Make `✨ wick` the default GNOME Terminal profile again |
 | `here [-r] [N]` | Commands run in this directory |
 | `ai <request>` | Turn a description into a command on your prompt line |
 

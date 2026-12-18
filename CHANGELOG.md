@@ -9,10 +9,12 @@ Each release's notes are taken from this file.
 - macOS support (beta): Homebrew install, the Nerd Font cask, notifications through Notification Center with sound, and an **Update now** button via `alerter`. Every script also runs on the bash 3.2 that macOS ships.
 - `wick theme` also colors iTerm2 (a `✨ wick` dynamic profile), Ghostty and kitty, on Linux and macOS. `./uninstall.sh` removes these again.
 - `wick update` follows a rewritten published history when you have no commits of your own in the clone.
+- `wick gnome` makes `✨ wick` the default GNOME Terminal profile again, and `wick doctor` warns when it isn't. Without wick's font, icons show as boxes and Georgian letters overlap.
 - New README demo GIFs and screenshots, recorded with VHS in Docker from made-up data (`tools/demo/make.sh`).
 
 ### Fixed
 - The `wick theme` preview now fills the whole preview pane with the theme's background.
+- The test suite can no longer change the real desktop's GNOME settings: it uses stand-ins for `gsettings` and `dconf`.
 - The greeting falls back to `$USERNAME` when `$USER` is unset (for example in containers).
 
 ## [1.1.0] - 2026-12-17

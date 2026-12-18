@@ -9,6 +9,7 @@
 #   wick update            get the newest version (shows what's new)
 #   wick version           installed version · is there an update?
 #   wick config            open config.sh in $EDITOR
+#   wick gnome             make '✨ wick' the default GNOME Terminal profile again
 set -uo pipefail
 
 DEST="$HOME/.config/wick"
@@ -41,7 +42,7 @@ now_ms() {  # GNU date knows %N; BSD date prints a literal N
   case $n in *N) perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000' ;; *) echo $(( n / 1000000 )) ;; esac
 }
 
-usage() { sed -n '3,11p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; }
 
 # ── doctor ──────────────────────────────────────────────────────────
 doctor() {
@@ -70,6 +71,17 @@ doctor() {
       || meh "DejaVuSansM Nerd Font not found — brew install --cask font-dejavu-sans-mono-nerd-font"
   elif have fc-list; then
     grep -q "DejaVuSansM Nerd Font" <<<"$(fc-list 2>/dev/null)" && pass "Nerd Font" || meh "DejaVuSansM Nerd Font not found — icons may show as boxes"
+  fi
+  # a profile without wick's font draws icons as boxes and Georgian letters on top of each other
+  if [ "$OS" != Darwin ] && [ -f "$STATE/gnome-profile-id" ] && have gsettings && have dconf; then
+    local gid gdef; gid=$(cat "$STATE/gnome-profile-id")
+    gdef=$(gsettings get org.gnome.Terminal.ProfilesList default 2>/dev/null | tr -d "'")
+    if [ -z "$(dconf read "/org/gnome/terminal/legacy/profiles:/:$gid/visible-name" 2>/dev/null)" ]; then
+      meh "GNOME Terminal: the '✨ wick' profile is gone — re-run ./install.sh"
+    elif [ "$gdef" = "$gid" ]; then pass "GNOME Terminal uses the '✨ wick' profile"
+    elif [ -n "$gdef" ]; then
+      meh "GNOME Terminal's default profile isn't '✨ wick' — icons and Georgian text may render badly (fix: wick gnome)"
+    fi
   fi
 
   sect "Claude Code"
@@ -133,6 +145,26 @@ doctor() {
   if (( fails > 0 )); then printf '%s%d problem(s)%s, %d warning(s)\n' "$Rd" "$fails" "$R" "$warns"; return 1
   elif (( warns > 0 )); then printf '%sAll essentials OK%s, %d warning(s)\n' "$G" "$R" "$warns"
   else printf '%sEverything looks great ✨%s\n' "$G" "$R"; fi
+}
+
+# ── gnome: make the wick profile the default again ───────────────────
+gnome_default() {
+  local id list
+  if ! { [ -f "$STATE/gnome-profile-id" ] && have gsettings && have dconf; }; then
+    echo "no '✨ wick' GNOME Terminal profile here — run ./install.sh" >&2; return 1
+  fi
+  id=$(cat "$STATE/gnome-profile-id")
+  if [ -z "$(dconf read "/org/gnome/terminal/legacy/profiles:/:$id/visible-name" 2>/dev/null)" ]; then
+    echo "the '✨ wick' profile is gone — re-run ./install.sh to recreate it" >&2; return 1
+  fi
+  list=$(gsettings get org.gnome.Terminal.ProfilesList list) || return 1
+  if [[ $list != *"'$id'"* ]]; then
+    if [[ "$list" == "@as []" || "$list" == "[]" ]]; then list="['$id']"; else list="${list%]}, '$id']"; fi
+    gsettings set org.gnome.Terminal.ProfilesList list "$list" || return 1
+  fi
+  gsettings set org.gnome.Terminal.ProfilesList default "$id" || return 1
+  printf "%s✓%s '✨ wick' is the default GNOME Terminal profile — new windows use it\n" "$G" "$R"
+  printf "  %sthis window: right-click → Profiles → ✨ wick%s\n" "$D" "$R"
 }
 
 # ── preview ─────────────────────────────────────────────────────────
@@ -603,6 +635,7 @@ case "${1:-help}" in
   _bgcheck)            bgcheck ;;
   notify-test|notify)  notify_test ;;
   set)                 shift; set_opt "$@" ;;
+  gnome)               gnome_default ;;
   config|edit)         exec "${VISUAL:-${EDITOR:-nano}}" "$CFG" ;;
   -h|--help|help)      usage ;;
   *) echo "unknown command: $1" >&2; usage >&2; exit 1 ;;

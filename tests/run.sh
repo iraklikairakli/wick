@@ -13,6 +13,27 @@ unset CLAUDE_CONFIG_DIR CODEX_HOME KUBECONFIG DISPLAY WAYLAND_DISPLAY TMUX TERM_
 mkdir -p "$HOME" "$SANDBOX/bin"
 export PATH="$SANDBOX/bin:$PATH"
 SL="$REPO/claude/statusline.sh" NT="$REPO/claude/notify.sh"
+# never touch the real desktop's settings: a tiny file-backed gsettings/dconf
+mkdir -p "$SANDBOX/gs"
+cat > "$SANDBOX/bin/gsettings" <<'EOF'
+#!/usr/bin/env bash
+d="$GS_DIR"
+case $1 in
+  list-schemas) echo org.gnome.Terminal.ProfilesList ;;
+  get) [ -f "$d/$2.$3" ] && cat "$d/$2.$3" || { [ "$3" = list ] && echo "@as []" || echo "''"; } ;;
+  set) printf '%s\n' "$4" > "$d/$2.$3" ;;
+esac
+EOF
+cat > "$SANDBOX/bin/dconf" <<'EOF'
+#!/usr/bin/env bash
+d="$GS_DIR"; k=${2//\//_}
+case $1 in
+  read) [ -f "$d/dc$k" ] && cat "$d/dc$k"; true ;;
+  write) printf '%s\n' "$3" > "$d/dc$k" ;;
+  reset) k=${3//\//_}; rm -f "$d/dc$k"* ;;
+esac
+EOF
+chmod +x "$SANDBOX/bin/gsettings" "$SANDBOX/bin/dconf"; export GS_DIR="$SANDBOX/gs"
 
 pass=0 fail=0 section=""
 G=$'\033[32m' Rd=$'\033[31m' D=$'\033[2m' R=$'\033[0m'
@@ -451,6 +472,23 @@ has "tg doctor checks statusline render" "$out" "✓ status line renders"
 has "tg doctor flags broken settings.json" "$out" "is not valid JSON"
 has "tg doctor checks codex" "$out" "✓ Codex notifications"
 out=$("$TG" help); has "tg help" "$out" "doctor"
+# GNOME Terminal: doctor notices when the wick profile isn't the default; wick gnome fixes it
+GID=11111111-2222-3333-4444-555555555555 GP="/org/gnome/terminal/legacy/profiles:/:11111111-2222-3333-4444-555555555555/"
+echo "$GID" > "$HOME/.config/wick/state/gnome-profile-id"
+gsettings set org.gnome.Terminal.ProfilesList list "['aaaa']"; gsettings set org.gnome.Terminal.ProfilesList default "'aaaa'"
+out=$("$TG" gnome 2>&1); [ $? -ne 0 ] && has "wick gnome: profile gone" "$out" "re-run ./install.sh" || no "wick gnome: profile gone"
+dconf write "${GP}visible-name" "'✨ wick'"
+if [ "$IS_MAC" = 0 ]; then
+  out=$("$TG" doctor 2>&1 | strip); has "doctor: wick profile not default" "$out" "fix: wick gnome"
+fi
+out=$("$TG" gnome 2>&1 | strip); has "wick gnome" "$out" "is the default GNOME Terminal profile"
+eq "wick gnome: added to the list" "$(gsettings get org.gnome.Terminal.ProfilesList list)" "['aaaa', '$GID']"
+eq "wick gnome: default" "$(gsettings get org.gnome.Terminal.ProfilesList default)" "$GID"
+"$TG" gnome >/dev/null; eq "wick gnome twice: no duplicate" "$(gsettings get org.gnome.Terminal.ProfilesList list)" "['aaaa', '$GID']"
+if [ "$IS_MAC" = 0 ]; then
+  out=$("$TG" doctor 2>&1 | strip); has "doctor: wick profile is default" "$out" "✓ GNOME Terminal uses the '✨ wick' profile"
+fi
+rm -f "$HOME/.config/wick/state/gnome-profile-id"
 out=$(cd "$SANDBOX/proj" && "$TG" bench 2>&1 | strip); has "tg bench: startup" "$out" "new terminal"; has "tg bench: git" "$out" "git status here"
 "$TG" set prod-guard off >/dev/null && grep -q '^WICK_PROD_GUARD=0' "$C" && ok "tg set prod-guard off" || no "tg set prod-guard"
 "$TG" set prod-guard on >/dev/null
