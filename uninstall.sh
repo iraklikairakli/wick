@@ -71,7 +71,10 @@ if [ -f "$css" ] && grep -q "wick:start" "$css"; then
   ok "removed window padding"
 fi
 
-# ── iTerm2 · Ghostty · kitty ────────────────────────────────────────
+# ── Terminal.app · iTerm2 · Ghostty · kitty ─────────────────────────
+if [ -f "$STATE/terminal-app" ] && [ -x "$DEST/bin/wick" ]; then
+  "$DEST/bin/wick" _terminal-remove || warn "Terminal.app: remove the '✨ wick' profile in Settings → Profiles"
+fi
 it="$HOME/Library/Application Support/iTerm2/DynamicProfiles/wick.json"
 [ -f "$it" ] && rm -f "$it" && ok "removed the iTerm2 '✨ wick' profile"
 gt="${XDG_CONFIG_HOME:-$HOME/.config}/ghostty/themes/wick" kt="${XDG_CONFIG_HOME:-$HOME/.config}/kitty/wick-theme.conf"

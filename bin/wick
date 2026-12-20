@@ -9,7 +9,7 @@
 #   wick update            get the newest version (shows what's new)
 #   wick version           installed version · is there an update?
 #   wick config            open config.sh in $EDITOR
-#   wick gnome             make '✨ wick' the default GNOME Terminal profile again
+#   wick terminal          make '✨ wick' the default profile (GNOME Terminal / Terminal.app)
 set -uo pipefail
 
 DEST="$HOME/.config/wick"
@@ -81,6 +81,17 @@ doctor() {
     elif [ "$gdef" = "$gid" ]; then pass "GNOME Terminal uses the '✨ wick' profile"
     elif [ -n "$gdef" ]; then
       meh "GNOME Terminal's default profile isn't '✨ wick' — icons and Georgian text may render badly (fix: wick gnome)"
+    fi
+  fi
+
+  if [ "$OS" = Darwin ] && [ -d /System/Applications/Utilities/Terminal.app ]; then
+    local tdef; tdef=$(defaults read com.apple.Terminal "Default Window Settings" 2>/dev/null)
+    if [ -f "$STATE/terminal-app" ] && [ "$tdef" = "$TA_NAME" ]; then
+      pass "Terminal.app uses the '$TA_NAME' profile"
+    elif [ -f "$STATE/terminal-app" ]; then
+      meh "Terminal.app's default profile isn't '$TA_NAME' — colors, icons and Alt+R may not work (fix: wick terminal)"
+    elif [ "${TERM_PROGRAM:-}" = Apple_Terminal ]; then
+      meh "Terminal.app has no wick profile — icons may show as boxes and Alt+R won't work (fix: wick terminal)"
     fi
   fi
 
@@ -286,8 +297,8 @@ apply_theme() {  # $1=id
     dconf write "${p}highlight-foreground-color" "'${T_fg}'"
     dconf write "${p}palette" "$pal"
   fi
-  # 4. iTerm2 · Ghostty · kitty (Linux and macOS) — only the ones you have
-  iterm_theme; ghostty_theme; kitty_theme
+  # 4. Terminal.app · iTerm2 · Ghostty · kitty (Linux and macOS) — only the ones you have
+  terminal_app_theme; iterm_theme; ghostty_theme; kitty_theme
   # 5. remember it
   if [ -f "$CFG" ]; then
     if grep -q '^WICK_THEME=' "$CFG"; then sedi "s/^WICK_THEME=[^[:space:]#]*/WICK_THEME=$id/" "$CFG"
@@ -321,6 +332,7 @@ iterm_theme() {
       "Red Component": (($h[0:2] | hx) / 255), "Green Component": (($h[2:4] | hx) / 255),
       "Blue Component": (($h[4:6] | hx) / 255)};
     {Profiles: [{Name: "✨ wick", Guid: "wick-terminal-profile", "Normal Font": "DejaVuSansMNFM 13",
+       "Option Key Sends": 2,
        "Background Color": ($bg | c), "Foreground Color": ($fg | c), "Bold Color": ($fg | c),
        "Cursor Color": ($cur | c), "Cursor Text Color": ($bg | c),
        "Selection Color": ($sel | c), "Selected Text Color": ($fg | c)}
@@ -336,6 +348,7 @@ ghostty_theme() {
   { printf 'background = %s\nforeground = %s\ncursor-color = %s\n' "$T_bg" "$T_fg" "$T_cursor"
     printf 'selection-background = %s\nselection-foreground = %s\n' "$T_sel" "$T_fg"
     hexes | awk '{ printf "palette = %d=%s\n", NR - 1, $0 }'
+    printf 'macos-option-as-alt = left\n'   # Alt+R, Alt+E, Alt+C on a Mac
   } > "$dir/themes/wick"
   conf_line "$dir/config" '^[[:space:]]*theme[[:space:]]*=' 'theme = wick' &&
     { pkill -USR2 -x ghostty 2>/dev/null || true; }
@@ -349,9 +362,261 @@ kitty_theme() {
   { printf 'background %s\nforeground %s\ncursor %s\ncursor_text_color %s\n' "$T_bg" "$T_fg" "$T_cursor" "$T_bg"
     printf 'selection_background %s\nselection_foreground %s\n' "$T_sel" "$T_fg"
     hexes | awk '{ printf "color%d %s\n", NR - 1, $0 }'
+    printf 'macos_option_as_alt left\n'      # Alt+R, Alt+E, Alt+C on a Mac
   } > "$dir/wick-theme.conf"
   conf_line "$dir/kitty.conf" '^[[:space:]]*include[[:space:]]+wick-theme\.conf' 'include wick-theme.conf' &&
     { pkill -USR1 -x kitty 2>/dev/null || true; }
+}
+
+# ── Terminal.app (macOS) ────────────────────────────────────────────
+# A "✨ wick" profile with the theme's colors, the Nerd Font, and Option as Meta
+# (so Alt+R, Alt+E and fzf's Alt+C work). Colors and fonts are archived Cocoa
+# objects in a plist, built here with plutil. A running Terminal takes a whole
+# profile only through `open file.terminal`: the profile is named after the file,
+# an existing one is never replaced (a copy "✨ wick 1" appears instead), and a
+# window opens. So ours is deleted first, the window is closed again, and the
+# tabs that used it are switched to the new one. Terminal not running: its
+# preferences are written directly, no window.
+# $STATE/terminal-app = wick manages Terminal.app; it holds the profile that was
+# the default (line 1) and the startup one (line 2), for ./uninstall.sh.
+TA_NAME="✨ wick"
+# AppleScripts (kept out of $(…): bash 3.2 can't parse a heredoc with quotes in one)
+IFS= read -r -d '' TA_IMPORT <<'EOF'
+on tabsUsing(n)
+  set found to {}
+  tell application "Terminal"
+    repeat with wid in (get id of every window)
+      try
+        repeat with t in (get every tab of window id wid)
+          if name of current settings of t is n then set end of found to contents of t
+        end repeat
+      end try
+    end repeat
+  end tell
+  return found
+end tabsUsing
+on run argv
+  set n to item 1 of argv
+  set f to item 2 of argv
+  set inUse to {}
+  set isDef to false
+  set isStart to false
+  tell application "Terminal"
+    set oldIds to id of every window
+    if exists settings set n then
+      set inUse to my tabsUsing(n)
+      set isDef to (name of default settings is n)
+      set isStart to (name of startup settings is n)
+      -- a profile in use cannot be deleted: park everything on another one meanwhile
+      set parkSet to first settings set whose name is not n
+      repeat with t in inUse
+        try
+          set current settings of t to parkSet
+        end try
+      end repeat
+      if isDef then set default settings to parkSet
+      if isStart then set startup settings to parkSet
+      delete settings set n
+    end if
+  end tell
+  do shell script "open -g " & quoted form of f
+  tell application "Terminal"
+    repeat 100 times
+      if exists settings set n then exit repeat
+      delay 0.05
+    end repeat
+    if not (exists settings set n) then error "Terminal did not import " & f
+    try
+      -- importing opens a window with the profile: close it again
+      set newIds to {}
+      repeat 40 times
+        repeat with wid in (get id of every window)
+          if oldIds does not contain (contents of wid) then set end of newIds to (contents of wid)
+        end repeat
+        if newIds is not {} then exit repeat
+        delay 0.05
+      end repeat
+      -- closing it while zsh starts up would ask "terminate running processes?" (a sheet
+      -- no script can answer), so its shell is told to exit first (typed ahead, kept
+      -- out of history by the space) and the window is closed once nothing runs in it
+      repeat with wid in newIds
+        try
+          do script " exit" in tab 1 of window id wid
+        end try
+      end repeat
+      repeat 100 times
+        set busyWins to 0
+        repeat with wid in newIds
+          try
+            if (count of processes of tab 1 of window id wid) > 0 then set busyWins to busyWins + 1
+          end try
+        end repeat
+        if busyWins is 0 then exit repeat
+        delay 0.05
+      end repeat
+      repeat with wid in newIds
+        try
+          close window id wid
+        end try
+      end repeat
+    end try
+    repeat with t in inUse
+      try
+        set current settings of t to settings set n
+      end try
+    end repeat
+    if isDef then set default settings to settings set n
+    if isStart then set startup settings to settings set n
+  end tell
+end run
+EOF
+IFS= read -r -d '' TA_DEFAULT <<'EOF'
+on run argv
+  set n to item 1 of argv
+  tell application "Terminal"
+    set old to name of default settings
+    if old is not n then
+      repeat with wid in (get id of every window)
+        try
+          repeat with t in (get every tab of window id wid)
+            if name of current settings of t is old then set current settings of t to settings set n
+          end repeat
+        end try
+      end repeat
+    end if
+    set default settings to settings set n
+    set startup settings to settings set n
+  end tell
+end run
+EOF
+IFS= read -r -d '' TA_REMOVE <<'EOF'
+on run argv
+  set n to item 1 of argv
+  tell application "Terminal"
+    if not (exists settings set n) then return
+    set p to item 2 of argv
+    set ps to item 3 of argv
+    if not (exists settings set p) then set p to name of first settings set whose name is not n
+    if not (exists settings set ps) then set ps to p
+    repeat with wid in (get id of every window)
+      try
+        repeat with t in (get every tab of window id wid)
+          if name of current settings of t is n then set current settings of t to settings set p
+        end repeat
+      end try
+    end repeat
+    if name of default settings is n then set default settings to settings set p
+    if name of startup settings is n then set startup settings to settings set ps
+    delete settings set n
+  end tell
+end run
+EOF
+# 0 = Terminal is running · 1 = it is not · 2 = can't tell (then nothing is changed)
+ta_running() {
+  case $(osascript -e 'application id "com.apple.Terminal" is running' 2>/dev/null) in
+    true) return 0 ;; false) return 1 ;; *) return 2 ;;
+  esac
+}
+ta_osa() { local s=$1; shift; osascript - "$@" <<<"$s" 2>&1; }   # $1=AppleScript, then its arguments
+ns_archive() {  # $1=the object's keys (its class is UID $2) $3=more objects $4=class → base64 binary plist
+  printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>$archiver</key><string>NSKeyedArchiver</string><key>$version</key><integer>100000</integer><key>$top</key><dict><key>root</key><dict><key>CF$UID</key><integer>1</integer></dict></dict><key>$objects</key><array><string>$null</string><dict>%s<key>$class</key><dict><key>CF$UID</key><integer>%s</integer></dict></dict>%s<dict><key>$classname</key><string>%s</string><key>$classes</key><array><string>%s</string><string>NSObject</string></array></dict></array></dict></plist>' \
+    "$1" "$2" "$3" "$4" "$4" | plutil -convert binary1 -o - - | base64 | tr -d '\n'
+}
+ns_color() {  # #rrggbb → an archived NSColor
+  local x=${1#\#} c v rgb=""
+  for c in "${x:0:2}" "${x:2:2}" "${x:4:2}"; do
+    v=$(( 16#$c * 1000000 / 255 ))
+    if [ "$v" -ge 1000000 ]; then rgb+="1 "; else rgb+="$(printf '0.%06d' "$v") "; fi
+  done
+  ns_archive "<key>NSColorSpace</key><integer>1</integer><key>NSRGB</key><data>$(printf '%s\0' "${rgb% }" | base64 | tr -d '\n')</data>" 2 "" NSColor
+}
+ns_font() {  # $1=PostScript name $2=size → an archived NSFont
+  ns_archive "<key>NSName</key><dict><key>CF\$UID</key><integer>2</integer></dict><key>NSSize</key><real>$2</real><key>NSfFlags</key><integer>16</integer>" 3 "<string>$1</string>" NSFont
+}
+ta_profile() {  # the profile's <dict> for the loaded theme
+  local d n c i=0 k names="Black Red Green Yellow Blue Magenta Cyan White"
+  d="<dict><key>name</key><string>$TA_NAME</string><key>type</key><string>Window Settings</string>"
+  d+="<key>ProfileCurrentVersion</key><real>2.07</real>"
+  for k in "BackgroundColor:$T_bg" "TextColor:$T_fg" "TextBoldColor:$T_fg" "CursorColor:$T_cursor" "SelectionColor:$T_sel"; do
+    d+="<key>${k%%:*}</key><data>$(ns_color "${k#*:}")</data>"
+  done
+  while IFS= read -r c; do
+    set -- $names; shift $(( i % 8 )); n=$1
+    [ "$i" -ge 8 ] && n="Bright$n"
+    d+="<key>ANSI${n}Color</key><data>$(ns_color "$c")</data>"; i=$((i + 1))
+  done < <(hexes)
+  d+="<key>Font</key><data>$(ns_font DejaVuSansMNFM 13)</data><key>FontAntialias</key><true/>"
+  d+="<key>useOptionAsMetaKey</key><true/><key>Bell</key><false/><key>VisualBellOnlyWhenMuted</key><true/>"
+  d+="<key>CursorType</key><integer>2</integer><key>CursorBlink</key><true/>"
+  d+="<key>columnCount</key><integer>120</integer><key>rowCount</key><integer>32</integer></dict>"
+  printf '%s' "$d"
+}
+
+# (re)load the profile into Terminal.app. 0 = done
+terminal_app_theme() {
+  [ "$OS" = Darwin ] && [ -f "$STATE/terminal-app" ] || return 0
+  local d f out rc; d=$(ta_profile) || return 1
+  ta_running; rc=$?
+  [ "$rc" = 2 ] && { echo "Terminal.app: can't tell whether it is running (osascript failed)" >&2; return 1; }
+  if [ "$rc" = 1 ]; then
+    defaults write com.apple.Terminal "Window Settings" -dict-add "$TA_NAME" "$d"; return
+  fi
+  f="$STATE/terminal/$TA_NAME.terminal"; mkdir -p "$STATE/terminal"
+  printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">%s</plist>\n' "$d" > "$f"
+  out=$(ta_osa "$TA_IMPORT" "$TA_NAME" "$f") || { printf 'Terminal.app: %s\n' "$out" >&2; return 1; }
+}
+
+# make "✨ wick" Terminal.app's default profile (new windows) and use it in the
+# windows that showed the old default. The first time, remember the old one.
+terminal_app_default() {
+  [ "$OS" = Darwin ] || return 1
+  local prev prevs out rc
+  if [ ! -f "$STATE/terminal-app" ]; then
+    prev=$(defaults read com.apple.Terminal "Default Window Settings" 2>/dev/null) || prev=Basic
+    prevs=$(defaults read com.apple.Terminal "Startup Window Settings" 2>/dev/null) || prevs=$prev
+    [ "$prev" = "$TA_NAME" ] && prev=Basic; [ "$prevs" = "$TA_NAME" ] && prevs=$prev
+    mkdir -p "$STATE"; printf '%s\n%s\n' "$prev" "$prevs" > "$STATE/terminal-app"
+  fi
+  load_theme "${WICK_THEME:-catppuccin-mocha}" 2>/dev/null || load_theme catppuccin-mocha || return 1
+  ta_running; rc=$?
+  if [ "$rc" = 0 ] && [ "$(osascript -e "tell application \"Terminal\" to exists settings set \"$TA_NAME\"" 2>/dev/null)" = true ]; then
+    :   # already there (wick theme keeps it current)
+  else
+    terminal_app_theme || return 1
+  fi
+  if [ "$rc" = 0 ]; then
+    out=$(ta_osa "$TA_DEFAULT" "$TA_NAME") || { printf 'Terminal.app: %s\n' "$out" >&2; return 1; }
+  else
+    defaults write com.apple.Terminal "Default Window Settings" -string "$TA_NAME" &&
+      defaults write com.apple.Terminal "Startup Window Settings" -string "$TA_NAME" || return 1
+  fi
+  printf "%s✓%s '%s' is Terminal.app's default profile, with the %s theme and Option as Meta (Alt+R, Alt+E)\n" "$G" "$R" "$TA_NAME" "${T_name:-wick}"
+}
+
+# ./uninstall.sh: back to the profiles you had, and the "✨ wick" profile gone
+terminal_app_remove() {
+  [ "$OS" = Darwin ] && [ -f "$STATE/terminal-app" ] || return 0
+  local prev prevs out t rc
+  { IFS= read -r prev; IFS= read -r prevs; } < "$STATE/terminal-app"
+  prev=${prev:-Basic}; prevs=${prevs:-$prev}
+  ta_running; rc=$?
+  [ "$rc" = 2 ] && { echo "Terminal.app: can't tell whether it is running (osascript failed)" >&2; return 1; }
+  if [ "$rc" = 0 ]; then
+    out=$(ta_osa "$TA_REMOVE" "$TA_NAME" "$prev" "$prevs") || { printf 'Terminal.app: %s\n' "$out" >&2; return 1; }
+  else
+    t=$(mktemp) || return 1
+    if defaults export com.apple.Terminal "$t" 2>/dev/null; then
+      /usr/libexec/PlistBuddy -c "Delete ':Window Settings:$TA_NAME'" "$t" >/dev/null 2>&1 &&
+        defaults import com.apple.Terminal "$t"
+      [ "$(defaults read com.apple.Terminal "Default Window Settings" 2>/dev/null)" = "$TA_NAME" ] &&
+        defaults write com.apple.Terminal "Default Window Settings" -string "$prev"
+      [ "$(defaults read com.apple.Terminal "Startup Window Settings" 2>/dev/null)" = "$TA_NAME" ] &&
+        defaults write com.apple.Terminal "Startup Window Settings" -string "$prevs"
+    fi
+    rm -f "$t"
+  fi
+  rm -rf "$STATE/terminal-app" "$STATE/terminal"
+  printf "%s✓%s Terminal.app: removed the '%s' profile, back to '%s'\n" "$G" "$R" "$TA_NAME" "$prev"
 }
 
 theme() {
@@ -496,24 +761,6 @@ bg_update() {
 }
 
 update() {
-  mkdir "$STATE/update.lock" 2>/dev/null || return 0      # one at a time
-  local ok=0 ver title body
-  "$DEST/bin/wick" update > "$STATE/update.log" 2>&1 && ok=1
-  rmdir "$STATE/update.lock" 2>/dev/null
-  have notify-send && [ "${WICK_NOTIFY:-1}" = 1 ] || return 0
-  ver=$(cut -c1-7 "$STATE/version" 2>/dev/null)
-  if [ "$ok" = 1 ]; then
-    if [ "${WICK_LANG:-en}" = ka ]; then title="✅ wick განახლდა ($ver)"; body="გახსენი ახალი ტერმინალი"
-    else title="✅ wick updated ($ver)"; body="Open a new terminal to use it"; fi
-    notify-send -a wick -i software-update-available -t 10000 "$title" "$body" 2>/dev/null
-  else
-    if [ "${WICK_LANG:-en}" = ka ]; then title="⚠ wick ვერ განახლდა"; body="გაუშვი ტერმინალში: wick update"
-    else title="⚠ wick update failed"; body="Run in a terminal: wick update  (log: ~/.config/wick/state/update.log)"; fi
-    notify-send -a wick -i dialog-warning -u critical "$title" "$body" 2>/dev/null
-  fi
-}
-
-update() {
   local repo old new
   repo=$(repo_dir) || { echo "don't know where wick was installed from — run ./install.sh in your clone" >&2; return 1; }
   old=$(cat "$STATE/version" 2>/dev/null)
@@ -635,7 +882,9 @@ case "${1:-help}" in
   _bgcheck)            bgcheck ;;
   notify-test|notify)  notify_test ;;
   set)                 shift; set_opt "$@" ;;
+  terminal)            if [ "$OS" = Darwin ]; then terminal_app_default; else gnome_default; fi ;;
   gnome)               gnome_default ;;
+  _terminal-remove)    terminal_app_remove ;;
   config|edit)         exec "${VISUAL:-${EDITOR:-nano}}" "$CFG" ;;
   -h|--help|help)      usage ;;
   *) echo "unknown command: $1" >&2; usage >&2; exit 1 ;;

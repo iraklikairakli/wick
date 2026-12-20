@@ -8,7 +8,7 @@
 [![Release](https://img.shields.io/github/v/release/iraklikairakli/wick?color=cba6f7)](https://github.com/iraklikairakli/wick/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-89b4fa)](LICENSE)
 ![Linux](https://img.shields.io/badge/Linux-apt-a6e3a1)
-![macOS](https://img.shields.io/badge/macOS-beta-f9e2af)
+![macOS](https://img.shields.io/badge/macOS-Homebrew-a6e3a1)
 
 One command to install, one command to undo.
 
@@ -33,7 +33,7 @@ What you just saw:
 
 ## Install
 
-Requirements: **Linux** with apt (Ubuntu, Debian, …) or **macOS** with [Homebrew](https://brew.sh) (beta). Claude Code, Codex, GNOME Terminal, iTerm2, Ghostty and kitty are optional: their steps are skipped when they are not installed.
+Requirements: **Linux** with apt (Ubuntu, Debian, …) or **macOS** with [Homebrew](https://brew.sh). Claude Code, Codex, iTerm2, Ghostty and kitty are optional: their steps are skipped when they are not installed.
 
 ```bash
 git clone https://github.com/iraklikairakli/wick.git
@@ -55,7 +55,7 @@ docker run -it --rm ghcr.io/iraklikairakli/wick
 | `--lang en\|ka` | Language of the greeting and notifications (English or Georgian) |
 | `--no-packages` | Don't install packages (apt / Homebrew) |
 | `--no-font` | Skip the Nerd Font |
-| `--no-gnome` | Don't set up the terminal profile (GNOME Terminal) |
+| `--no-terminal` | Don't set up the `✨ wick` terminal profile (GNOME Terminal / Terminal.app) |
 | `--no-claude` / `--no-codex` | Don't touch Claude Code / Codex settings |
 
 Running `./install.sh` again is safe. It updates files without duplicating anything, keeps your settings and theme, and leaves a `starship.toml` you edited in place (the new default goes to `~/.config/wick/starship.toml.new`).
@@ -115,7 +115,11 @@ Running `./install.sh` again is safe. It updates files without duplicating anyth
 | <img src="screenshots/theme-kanagawa.png" alt="Kanagawa"> | <img src="screenshots/theme-one-dark.png" alt="One Dark"> | <img src="screenshots/theme-catppuccin-latte.png" alt="Catppuccin Latte"> |
 | `kanagawa` | `one-dark` | `catppuccin-latte` (light) |
 
-Terminal colors change immediately in **GNOME Terminal**, **Ghostty** and **kitty** (Linux and macOS). On macOS **iTerm2** gets a `✨ wick` profile that follows the theme; make it the default once in Settings → Profiles. A theme is a single file of `key=value` lines in [`themes/`](themes).
+Terminal colors change immediately in **GNOME Terminal**, **Terminal.app**, **Ghostty** and **kitty** (Linux and macOS). On macOS **iTerm2** gets a `✨ wick` profile that follows the theme; make it the default once in Settings → Profiles. A theme is a single file of `key=value` lines in [`themes/`](themes).
+
+### On a Mac
+
+The installer gives **Terminal.app** a `✨ wick` profile (theme colors, the Nerd Font, and **Option as Meta**) and makes it the default; your own profiles are untouched and come back with `./uninstall.sh`. Option as Meta is what makes **Alt+R**, **Alt+E** and fzf's **Alt+C** work: by default the Option key types characters like `®` instead. wick sets the same in iTerm2, Ghostty and kitty (the left Option key; the right one still types special characters). If you switched Terminal.app to another profile, `wick terminal` brings `✨ wick` back.
 
 ## Commands
 
@@ -129,7 +133,7 @@ Terminal colors change immediately in **GNOME Terminal**, **Ghostty** and **kitt
 | `wick preview` | Render the Claude Code status line with sample data |
 | `wick notify-test` | Send a test notification |
 | `wick config` | Open `config.sh` in `$EDITOR` |
-| `wick gnome` | Make `✨ wick` the default GNOME Terminal profile again |
+| `wick terminal` | Make `✨ wick` the default profile again (Terminal.app on macOS, GNOME Terminal on Linux) |
 | `here [-r] [N]` | Commands run in this directory |
 | `ai <request>` | Turn a description into a command on your prompt line |
 
@@ -175,6 +179,7 @@ If you already have an `alias claude=…`, wick leaves it alone.
 | `~/.config/wick/` | Scripts, settings, the active theme and backups (`state/`) |
 | `~/.config/starship.toml` | The prompt (your previous file is backed up) |
 | GNOME Terminal | A new profile `✨ wick`, set as default. Your old profile is untouched. |
+| Terminal.app (macOS) | A new profile `✨ wick`, set as default (and in the windows that used the old default). Your old profiles are untouched. |
 | iTerm2 (macOS) | A dynamic profile `✨ wick` (`~/Library/Application Support/iTerm2/DynamicProfiles/wick.json`) |
 | Ghostty / kitty | A theme file, plus two marked lines in their config that select it (only if you haven't set a theme yourself) |
 | `~/.config/gtk-3.0/gtk.css` | A marked block with terminal padding |
@@ -196,12 +201,12 @@ This restores your terminal profiles and configs, `~/.zshrc`, `starship.toml`, t
 ## Development
 
 ```bash
-tests/run.sh    # ~330 checks in a throw-away $HOME
+tests/run.sh    # ~360 checks in a throw-away $HOME, about 1.5 minutes
 ```
 
-The tests cover the status line, notifications, Codex config editing, the install, reinstall and uninstall round trip, zsh startup in a real pty, the prod guard, themes and updates. They need bash, zsh, jq, git and python3, and run in CI on Ubuntu and on macOS (where the scripts run on the bash 3.2 macOS ships).
+The tests cover the status line, notifications, Codex config editing, the install, reinstall and uninstall round trip, zsh startup in a real pty, the prod guard, themes, the Terminal.app profile and updates. They need bash, zsh, jq, git and python3, and run in CI on Ubuntu and on macOS (where the scripts run on the bash 3.2 macOS ships). They never touch the real desktop: `gsettings`, `dconf`, `defaults`, `osascript`, `alerter` and notifications are replaced by stand-ins.
 
-Releases: bump `VERSION`, add a section to [`CHANGELOG.md`](CHANGELOG.md), then push a tag (`git tag v1.1.0 && git push origin v1.1.0`). GitHub Actions publishes the release with those notes, a source tarball and the Docker image. Users see it within a day.
+Releases: bump `VERSION`, add a section to [`CHANGELOG.md`](CHANGELOG.md), then push a tag (`git tag v1.2.0 && git push origin v1.2.0`). GitHub Actions publishes the release with those notes, a source tarball and the Docker image. Users see it within a day.
 
 The screenshots and GIFs are recorded with [VHS](https://github.com/charmbracelet/vhs) in a Docker container with made-up data (user `alex`, clusters `shop-stage` / `shop-prod`), so they never contain anything from a real machine. To re-record them: `tools/demo/make.sh`.
 

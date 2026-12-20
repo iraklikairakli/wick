@@ -34,6 +34,41 @@ case $1 in
 esac
 EOF
 chmod +x "$SANDBOX/bin/gsettings" "$SANDBOX/bin/dconf"; export GS_DIR="$SANDBOX/gs"
+# macOS: `defaults` ignores $HOME, so without this a test could change the real
+# Terminal.app. File-backed: <domain>/<key> = a string, <domain>/<key>.d/<name> = a dict entry
+mkdir -p "$SANDBOX/defaults"; export DEFAULTS_DIR="$SANDBOX/defaults"
+cat > "$SANDBOX/bin/defaults" <<'EOF'
+#!/usr/bin/env bash
+d="$DEFAULTS_DIR/$2"; mkdir -p "$d"; printf '%s\n' "$*" >> "$DEFAULTS_DIR/log"
+case $1 in
+  read) [ -f "$d/$3" ] && cat "$d/$3" || exit 1 ;;
+  write) if [ "$4" = -dict-add ]; then mkdir -p "$d/$3.d"; printf '%s' "$6" > "$d/$3.d/$5"
+         else printf '%s\n' "${5:-$4}" > "$d/$3"; fi ;;
+  export) { printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>Window Settings</key><dict>'
+            for f in "$d/Window Settings.d"/*; do [ -f "$f" ] && printf '<key>%s</key>%s' "${f##*/}" "$(cat "$f")"; done
+            printf '</dict></dict></plist>\n'; } > "$3" ;;
+  import) for f in "$d/Window Settings.d"/*; do
+            [ -f "$f" ] && ! grep -qF "<key>${f##*/}</key>" "$3" && rm -f "$f"; done; true ;;
+  delete) rm -rf "$d" ;;
+esac
+EOF
+# osascript: "is Terminal running?" answers $FAKE_TERMINAL (false / true / "" = can't tell),
+# scripts on stdin (Terminal.app) are logged, notifications recorded (app, title, body)
+cat > "$SANDBOX/bin/osascript" <<EOF
+#!/bin/sh
+case "\$*" in
+  *" is running"*) [ -n "\${FAKE_TERMINAL-false}" ] && echo "\${FAKE_TERMINAL-false}"; exit 0 ;;
+  *"exists settings set"*) echo "\${FAKE_TA_EXISTS:-false}"; exit 0 ;;
+esac
+if [ "\$1" = - ]; then shift; { echo "osa \$*"; cat; } >> "$SANDBOX/osa.log"; exit 0; fi
+while [ "\$1" = -e ]; do shift 2; done
+printf '%s\n' "\$@" > "$SANDBOX/notified"
+EOF
+printf '#!/bin/sh\necho "open $*" >> %s/osa.log\n' "$SANDBOX" > "$SANDBOX/bin/open"
+# alerter shows a real notification and waits for a click: never run the real one
+printf '#!/bin/sh\n[ "$1" = --help ] && { echo "  --close-label VALUE"; exit 0; }\nprintf "%%s\\n" "$@" >> %s/notified\n' "$SANDBOX" > "$SANDBOX/alerter.noclick"
+cp "$SANDBOX/alerter.noclick" "$SANDBOX/bin/alerter"
+chmod +x "$SANDBOX/bin/defaults" "$SANDBOX/bin/osascript" "$SANDBOX/bin/open" "$SANDBOX/bin/alerter"
 
 pass=0 fail=0 section=""
 G=$'\033[32m' Rd=$'\033[31m' D=$'\033[2m' R=$'\033[0m'
@@ -44,6 +79,7 @@ no()   { fail=$((fail + 1)); printf '  %s✗ %s%s\n' "$Rd" "$1" "$R"; [ -n "${2:
            local m="${2:-}"; m=${m//'%'/'%25'}; m=${m//$'\r'/}; m=${m//$'\n'/'%0A'}
            printf '::error title=%s · %s::%s\n' "$section" "$1" "${m:0:900}"
          fi; }
+waitf(){ local i; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e "$1" ] && return 0; sleep 0.1; done; return 1; }   # a file written in the background
 strip(){ sed $'s/\033\\[[0-9;]*m//g'; }
 has()  { [[ "$2" == *"$3"* ]] && ok "$1" || no "$1" "expected to contain: $3 | got: $2"; }
 hasnt(){ [[ "$2" != *"$3"* ]] && ok "$1" || no "$1" "expected NOT to contain: $3 | got: $2"; }
@@ -69,6 +105,10 @@ sec "status line"
 # macOS's bash 3.2 reads "$G●" as a variable named "G●" (UTF-8 bytes count as letters there)
 bad=$(LC_ALL=C grep -nE '\$[A-Za-z_][A-Za-z0-9_]*'$'[\x80-\xff]' "$REPO"/bin/wick "$REPO"/install.sh "$REPO"/uninstall.sh "$REPO"/claude/*.sh)
 eq "no \$var directly followed by a non-ASCII character" "$bad" ""
+# the bash 3.2 macOS ships can't parse some things newer bash can (a heredoc with a quote inside $(…))
+bad=""; for f in "$REPO"/bin/wick "$REPO"/install.sh "$REPO"/uninstall.sh "$REPO"/claude/*.sh; do
+  /bin/bash -n "$f" 2>/dev/null || bad+=" ${f#"$REPO"/}"; done
+eq "every script parses with /bin/bash ($(/bin/bash -c 'echo $BASH_VERSION'))" "$bad" ""
 git init -q "$SANDBOX/proj" && git -C "$SANDBOX/proj" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 git -C "$SANDBOX/proj" branch -q -M feature/x
 echo hi > "$SANDBOX/proj/a.txt"; echo hi > "$SANDBOX/proj/b.txt"
@@ -183,14 +223,8 @@ printf '%s\n' "\$@" > "$SANDBOX/notified"
 EOF
 printf '#!/bin/sh\necho "$1" > %s/played\n' "$SANDBOX" > "$SANDBOX/bin/paplay"
 cp "$SANDBOX/bin/paplay" "$SANDBOX/bin/afplay"
-# macOS: osascript's own -e script lines are dropped, the rest (app, title, body) recorded
-cat > "$SANDBOX/bin/osascript" <<EOF
-#!/bin/sh
-while [ "\$1" = -e ]; do shift 2; done
-printf '%s\n' "\$@" > "$SANDBOX/notified"
-EOF
 printf '#!/bin/sh\necho %s\n' "'\"LSDisplayName\"=\"Finder\"'" > "$SANDBOX/bin/lsappinfo"   # no terminal focused
-chmod +x "$SANDBOX/bin/notify-send" "$SANDBOX/bin/paplay" "$SANDBOX/bin/afplay" "$SANDBOX/bin/osascript" "$SANDBOX/bin/lsappinfo"
+chmod +x "$SANDBOX/bin/notify-send" "$SANDBOX/bin/paplay" "$SANDBOX/bin/afplay" "$SANDBOX/bin/lsappinfo"
 notified() { cat "$SANDBOX/notified" 2>/dev/null; }
 run_nt() { rm -f "$SANDBOX/notified" "$SANDBOX/played"; "$NT" <<<"$1"; sleep 0.1; }
 
@@ -218,7 +252,7 @@ else
 fi
 hasnt "…not the second line" "$n" "second line"
 if [ -f /usr/share/sounds/freedesktop/stereo/complete.oga ] || [ -f /System/Library/Sounds/Glass.aiff ]; then
-  [ -f "$SANDBOX/played" ] && ok "sound played" || no "sound played"
+  waitf "$SANDBOX/played" && ok "sound played" || no "sound played"
 fi
 
 run_nt "{\"hook_event_name\":\"Stop\",\"cwd\":\"$HOME\"}"
@@ -428,11 +462,14 @@ has "ghostty: config uses the wick theme" "$(cat "$GH/config")" $'font-size = 13
 grep -q '^theme = wick$' "$GH/config" && ok "ghostty: theme = wick" || no "ghostty: theme line" "$(cat "$GH/config")"
 eq "ghostty: theme file has 16 colors" "$(grep -c '^palette = ' "$GH/themes/wick")" "16"
 grep -q '^background = #1e1e2e$' "$GH/themes/wick" && ok "ghostty: mocha background" || no "ghostty bg" "$(head -2 "$GH/themes/wick")"
+grep -q '^macos-option-as-alt = left$' "$GH/themes/wick" && ok "ghostty: Option works as Alt (Alt+R, Alt+E)" || no "ghostty: option-as-alt"
+grep -q '^macos_option_as_alt left$' "$HOME/.config/kitty/wick-theme.conf" && ok "kitty: Option works as Alt" || no "kitty: option_as_alt"
 grep -q '^include wick-theme.conf$' "$HOME/.config/kitty/kitty.conf" && ok "kitty: include added" || no "kitty include"
 eq "kitty: 16 colors" "$(grep -c '^color[0-9]* #' "$HOME/.config/kitty/wick-theme.conf")" "16"
 if [ "$IS_MAC" = 1 ]; then
   IT="$HOME/Library/Application Support/iTerm2/DynamicProfiles/wick.json"
   eq "iTerm2: dynamic profile" "$(jq -r '.Profiles[0].Name' "$IT" 2>&1)" "✨ wick"
+  eq "iTerm2: Option key sends Esc+ (Alt+R, Alt+E)" "$(jq '.Profiles[0]["Option Key Sends"]' "$IT")" "2"
   eq "iTerm2: background from the theme" "$(jq -c '.Profiles[0]["Background Color"] | [.["Red Component"], .["Blue Component"]] | map(. * 255 | round)' "$IT")" "[30,46]"
 fi
 
@@ -489,6 +526,55 @@ if [ "$IS_MAC" = 0 ]; then
   out=$("$TG" doctor 2>&1 | strip); has "doctor: wick profile is default" "$out" "✓ GNOME Terminal uses the '✨ wick' profile"
 fi
 rm -f "$HOME/.config/wick/state/gnome-profile-id"
+# Terminal.app (macOS): a "✨ wick" profile, through the fake `defaults` / osascript
+if [ "$IS_MAC" = 1 ]; then
+  TD="$DEFAULTS_DIR/com.apple.Terminal" TS="$HOME/.config/wick/state/terminal-app"
+  TP="$TD/Window Settings.d/✨ wick"
+  mkdir -p "$TD"; echo "Clear Dark" > "$TD/Default Window Settings"; echo "Pro" > "$TD/Startup Window Settings"
+  out=$("$TG" doctor 2>&1 | strip); hasnt "doctor: quiet about Terminal.app when you don't use it" "$out" "wick terminal"
+  out=$(TERM_PROGRAM=Apple_Terminal "$TG" doctor 2>&1 | strip); has "doctor: Terminal.app user without a profile → hint" "$out" "fix: wick terminal"
+  # Terminal not running: its preferences are written directly
+  out=$("$TG" terminal 2>&1 | strip); eq "wick terminal (Terminal closed) exits 0" "$?" "0"
+  has "…says so" "$out" "default profile"
+  eq "…remembers your default and startup profiles" "$(cat "$TS" 2>/dev/null | tr '\n' '|')" "Clear Dark|Pro|"
+  eq "…makes ✨ wick the default" "$(cat "$TD/Default Window Settings")" "✨ wick"
+  eq "…and the startup profile" "$(cat "$TD/Startup Window Settings")" "✨ wick"
+  printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0">%s</plist>' "$(cat "$TP" 2>/dev/null)" > "$SANDBOX/ta.plist"
+  plutil -lint -s "$SANDBOX/ta.plist" && ok "profile is a valid plist" || no "profile plist invalid" "$(head -c 300 "$TP")"
+  eq "profile: name" "$(plutil -extract name raw -o - "$SANDBOX/ta.plist" 2>&1)" "✨ wick"
+  eq "profile: Option as Meta (Alt+R, Alt+E)" "$(plutil -extract useOptionAsMetaKey raw -o - "$SANDBOX/ta.plist" 2>&1)" "true"
+  eq "profile: 16 ANSI colors" "$(grep -o '<key>ANSI[A-Za-z]*Color</key>' "$TP" | sort -u | wc -l | tr -d ' ')" "16"
+  ta_get() { plutil -extract "$1" raw -o - "$SANDBOX/ta.plist" | base64 -d | plutil -p - 2>&1; }
+  has "profile: the Nerd Font" "$(ta_get Font)" '"DejaVuSansMNFM"'
+  has "profile: mocha background (#1e1e2e)" "$(ta_get BackgroundColor | grep NSRGB)" "0x302e313137363437"   # "0.117647"
+  "$TG" theme nord >/dev/null
+  printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0">%s</plist>' "$(cat "$TP")" > "$SANDBOX/ta.plist"
+  has "wick theme recolors the profile (nord #2e3440)" "$(ta_get BackgroundColor | grep NSRGB)" "0x302e313830333932"   # "0.180392"
+  out=$("$TG" doctor 2>&1 | strip); has "doctor: Terminal.app uses the profile" "$out" "✓ Terminal.app uses the '✨ wick' profile"
+  echo "Basic" > "$TD/Default Window Settings"
+  out=$("$TG" doctor 2>&1 | strip); has "doctor: profile no longer the default → hint" "$out" "fix: wick terminal"
+  "$TG" terminal >/dev/null 2>&1
+  eq "wick terminal again: default again" "$(cat "$TD/Default Window Settings")" "✨ wick"
+  eq "…still remembers the very first default" "$(head -n1 "$TS")" "Clear Dark"
+  # Terminal running: the profile is imported through a .terminal file, by AppleScript
+  rm -f "$SANDBOX/osa.log"
+  FAKE_TERMINAL=true "$TG" theme dracula >/dev/null 2>&1
+  TF="$HOME/.config/wick/state/terminal/✨ wick.terminal"
+  plutil -lint -s "$TF" && ok "running: a .terminal file named after the profile" || no "running: no valid .terminal file"
+  has "running: imported by AppleScript" "$(cat "$SANDBOX/osa.log" 2>/dev/null)" "osa ✨ wick $TF"
+  has "…which deletes the old one first (no '✨ wick 1')" "$(cat "$SANDBOX/osa.log" 2>/dev/null)" "delete settings set n"
+  rm -f "$SANDBOX/osa.log"; cp "$TD/Default Window Settings" "$SANDBOX/td.before"
+  out=$(FAKE_TERMINAL= "$TG" theme kanagawa 2>&1); rc=$?
+  [ ! -e "$SANDBOX/osa.log" ] && cmp -s "$TD/Default Window Settings" "$SANDBOX/td.before" \
+    && ok "can't tell if Terminal runs → changes nothing" || no "unknown Terminal state still changed things"
+  # uninstall (Terminal closed): profile gone, your profiles back
+  "$TG" _terminal-remove >/dev/null
+  [ ! -e "$TP" ] && ok "_terminal-remove: profile deleted" || no "_terminal-remove: profile left"
+  eq "…default restored" "$(cat "$TD/Default Window Settings")" "Clear Dark"
+  eq "…startup restored" "$(cat "$TD/Startup Window Settings")" "Pro"
+  [ ! -e "$TS" ] && ok "…and forgotten" || no "terminal-app state left"
+  "$TG" theme catppuccin-mocha >/dev/null
+fi
 out=$(cd "$SANDBOX/proj" && "$TG" bench 2>&1 | strip); has "tg bench: startup" "$out" "new terminal"; has "tg bench: git" "$out" "git status here"
 "$TG" set prod-guard off >/dev/null && grep -q '^WICK_PROD_GUARD=0' "$C" && ok "tg set prod-guard off" || no "tg set prod-guard"
 "$TG" set prod-guard on >/dev/null
@@ -794,7 +880,7 @@ echo "local edit" >> "$U/src/README.md"; push_commit "Fifth feature"; echo updat
 "$UTG" _bgcheck
 has "button: a failed update is reported" "$(notified)" "update failed"
 git -C "$U/src" checkout -q README.md
-cp "$SANDBOX/notify-send.plain" "$SANDBOX/bin/notify-send"; rm -f "$SANDBOX/bin/alerter"
+cp "$SANDBOX/notify-send.plain" "$SANDBOX/bin/notify-send"; cp "$SANDBOX/alerter.noclick" "$SANDBOX/bin/alerter"
 
 # releases: once there are v* tags, users get the newest release — not every commit
 "$UTG" update >/dev/null 2>&1

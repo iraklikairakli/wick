@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ✨ wick installer — pretty zsh + terminal colors + Claude Code status line (Linux & macOS)
-# Usage: ./install.sh [--lang en|ka] [--theme NAME] [--no-packages] [--no-font] [--no-gnome] [--no-claude] [--no-codex]
+# Usage: ./install.sh [--lang en|ka] [--theme NAME] [--no-packages] [--no-font] [--no-terminal] [--no-claude] [--no-codex]
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -19,7 +19,7 @@ while [ $# -gt 0 ]; do
     --theme=*) THEME_OPT="${1#*=}" ;;
     --no-packages) DO_PKGS=0 ;;
     --no-font) DO_FONT=0 ;;
-    --no-gnome) DO_GNOME=0 ;;
+    --no-terminal|--no-gnome) DO_GNOME=0 ;;
     --no-claude) DO_CLAUDE=0 ;;
     --no-codex) DO_CODEX=0 ;;
     -h|--help) sed -n '2,3p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -73,10 +73,19 @@ if [ "$DO_PKGS" = 1 ]; then
     if have brew; then
       want=(zsh git jq fzf bat fd eza zoxide btop fastfetch starship zsh-autosuggestions zsh-syntax-highlighting)
       info "brew install ${want[*]}"
-      HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet "${want[@]}" >/dev/null 2>&1 \
-        || { brew update --quiet >/dev/null 2>&1; brew install --quiet "${want[@]}" >/dev/null 2>&1; } \
-        || warn "brew couldn't install everything — run: brew install ${want[*]}"
-      ok "Homebrew packages installed"
+      blog="$STATE/brew.log"
+      HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet "${want[@]}" > "$blog" 2>&1 \
+        || { info "retrying after brew update"; brew update --quiet >> "$blog" 2>&1; brew install --quiet "${want[@]}" >> "$blog" 2>&1; }
+      # say what is really there — brew can fail for one formula and still install the rest
+      have_f=" $(brew list --formula -1 2>/dev/null | tr '\n' ' ') " missing=()
+      for p in "${want[@]}"; do [[ "$have_f" == *" $p "* ]] || missing+=("$p"); done
+      if [ ${#missing[@]} -eq 0 ]; then
+        ok "Homebrew packages installed"
+      else
+        warn "brew couldn't install: ${missing[*]}"
+        tail -n 5 "$blog" | while IFS= read -r l; do info "$l"; done
+        info "full log: ${blog/#$HOME/~} · retry: brew install ${missing[*]}"
+      fi
       # notifications with an [Update now] button
       have alerter || { brew install --quiet vjeantet/tap/alerter >/dev/null 2>&1 && ok "alerter (Update button in notifications)"; } \
         || info "alerter not installed — update notifications won't have a button"
@@ -211,9 +220,7 @@ fi
 
 # ── 4. GNOME Terminal profile ───────────────────────────────────────
 if [ "$DO_GNOME" = 1 ] && [ "$OS" = Darwin ]; then
-  step "Terminal colors"
-  info "iTerm2: a '✨ wick' profile follows your theme — make it the default in Settings → Profiles"
-  info "Ghostty and kitty follow it automatically · Terminal.app: the prompt is themed, the background isn't"
+  : # Terminal.app gets its profile after the theme is chosen (the end of this script)
 elif [ "$DO_GNOME" = 1 ]; then
   step "GNOME Terminal (Catppuccin Mocha profile)"
   if have gsettings && have dconf && grep -qx org.gnome.Terminal.ProfilesList <<<"$(gsettings list-schemas 2>/dev/null)"; then
@@ -337,6 +344,20 @@ fi
 theme=${THEME_OPT:-$(sed -n 's/^WICK_THEME=\([a-z0-9-]*\).*/\1/p' "$DEST/config.sh" 2>/dev/null | head -n1)}
 [ -f "$DEST/themes/${theme:-x}.theme" ] || theme=catppuccin-mocha
 "$DEST/bin/wick" theme "$theme" >/dev/null && ok "theme: $theme  (change any time: wick theme)"
+
+# ── macOS terminals ─────────────────────────────────────────────────
+if [ "$DO_GNOME" = 1 ] && [ "$OS" = Darwin ]; then
+  step "Terminal colors"
+  if [ -d /System/Applications/Utilities/Terminal.app ] || [ -d /Applications/Utilities/Terminal.app ]; then
+    if out=$("$DEST/bin/wick" terminal 2>&1); then
+      ok "Terminal.app: profile '✨ wick' (theme, Nerd Font, Option as Meta) set as default — your old profile is untouched"
+    else
+      warn "Terminal.app profile not set up: ${out##*$'\n'}  (retry: wick terminal)"
+    fi
+  fi
+  [ -d /Applications/iTerm.app ] && info "iTerm2: a '✨ wick' profile follows your theme — make it the default in Settings → Profiles"
+  info "Ghostty and kitty follow the theme automatically"
+fi
 
 # remember where we were installed from, for `wick update` and the daily update check
 printf '%s\n' "$REPO" > "$STATE/repo"
