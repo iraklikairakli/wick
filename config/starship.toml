@@ -3,7 +3,7 @@
 add_newline = true
 palette = "catppuccin-mocha"
 format = """
-${env_var.WICK_OS_ICON}$directory$git_branch$git_status$git_state$kubernetes$python$nodejs$golang$terraform$docker_context$cmd_duration$status$fill$time
+${env_var.WICK_OS_ICON}$directory$git_branch$git_status$git_state$kubernetes$python$nodejs$golang$rust$java$ruby$php$terraform$docker_context$cmd_duration$status$fill$time
 $character"""
 
 # palettes: generated from themes/*.theme — switch with `wick theme`
@@ -222,6 +222,26 @@ format = "[$symbol$version]($style) "
 [golang]
 symbol = " "
 style = "teal"
+format = "[$symbol$version]($style) "
+
+[rust]
+symbol = " "
+style = "peach"
+format = "[$symbol$version]($style) "
+
+[java]
+symbol = " "
+style = "red"
+format = "[$symbol$version]($style) "
+
+[ruby]
+symbol = " "
+style = "red"
+format = "[$symbol$version]($style) "
+
+[php]
+symbol = " "
+style = "lavender"
 format = "[$symbol$version]($style) "
 
 [terraform]

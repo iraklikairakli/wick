@@ -141,6 +141,12 @@ if [ "$KEEP_FONT" = 0 ] && [ -d "$HOME/.local/share/fonts/wick" ]; then
   rm -rf "$HOME/.local/share/fonts/wick"; fc-cache -f >/dev/null 2>&1; ok "removed font"
 fi
 [ -L "$HOME/.local/bin/wick" ] && rm -f "$HOME/.local/bin/wick" && ok "removed wick command"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/wick"
+[ -d "$CACHE" ] && rm -f "$CACHE"/init-*.zsh && rmdir "$CACHE" 2>/dev/null
+# your own aliases are not ours to delete
+if grep -q '^alias ' "$DEST/aliases.zsh" 2>/dev/null; then
+  cp "$DEST/aliases.zsh" "$HOME/.wick-aliases.zsh" && ok "kept your aliases in ~/.wick-aliases.zsh (source it from ~/.zshrc, or delete it)"
+fi
 if [ "$KEEP_DEST" = 1 ]; then
   # Codex still points at our notify.sh — keep the scripts (and the backups in state/)
   rm -f "$DEST/wick.zsh" "$DEST/config.sh"

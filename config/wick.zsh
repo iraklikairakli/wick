@@ -12,7 +12,28 @@ if [[ $OSTYPE == darwin* ]]; then
   unset _b
   export CLICOLOR=1          # colored BSD ls when eza isn't there
 fi
-export PATH="$HOME/.local/bin:$PATH"
+(( ${path[(Ie)$HOME/.local/bin]} )) || path=($HOME/.local/bin $path)
+
+# ── cached init scripts ─────────────────────────────────────────────
+# starship, zoxide and fzf each print their zsh setup when asked, and asking
+# costs 2–5 ms per program in every new terminal. The output only changes when
+# the program does, so it is kept in ~/.cache/wick and read back (no fork). The
+# first line records the binary's real path, modification time and size: after
+# an upgrade they differ and the cache is rebuilt.
+zmodload -F zsh/stat b:zstat 2>/dev/null
+function _wick_init {   # $1 = program, the rest = the command that prints its zsh init
+  # → REPLY = a file to source (the caller sources it, at top level like the eval it replaces)
+  local bin=${commands[$1]:A} f=${XDG_CACHE_HOME:-$HOME/.cache}/wick/init-$1.zsh key first=""
+  local -a st; shift
+  zstat -A st -- $bin 2>/dev/null || return 1
+  key="# $bin $st[10] $st[8]"                                   # real path, mtime, size
+  [[ -r $f ]] && { IFS= read -r first < $f } 2>/dev/null
+  if [[ $first != $key ]]; then
+    local out; out=$("$@" 2>/dev/null) && [[ -n $out ]] || return 1
+    ( umask 077; mkdir -p ${f:h} && print -r -- "$key"$'\n'"$out" >| $f.$$ && mv -f $f.$$ $f ) 2>/dev/null || return 1
+  fi
+  REPLY=$f
+}
 
 # ── oh-my-zsh extras (only if oh-my-zsh is present) ─────────────────
 if (( $+functions[omz] )) && [[ -d "$ZSH/plugins" ]]; then
@@ -47,6 +68,8 @@ if (( $+commands[fzf] )); then
   # key bindings need the line editor; skip them in `zsh -i -c` (e.g. Claude Code's shell snapshot)
   if [[ ! -o zle || ! -t 0 ]]; then
     :
+  elif _wick_init fzf fzf --zsh; then
+    source $REPLY
   elif _fzf_init=$(fzf --zsh 2>/dev/null) && [[ -n $_fzf_init ]]; then
     eval "$_fzf_init"
   else
@@ -58,7 +81,9 @@ if (( $+commands[fzf] )); then
 fi
 
 # ── zoxide: `z name` jumps to a frequently used dir ─────────────────
-(( $+commands[zoxide] )) && eval "$(zoxide init zsh)"
+if (( $+commands[zoxide] )); then
+  if _wick_init zoxide zoxide init zsh; then source $REPLY; else eval "$(zoxide init zsh)"; fi
+fi
 
 # ── nvm, lazily: loading nvm.sh costs ~300ms per new terminal ───────
 # Only kicks in when ~/.zshrc does NOT source nvm.sh itself (remove those
@@ -91,7 +116,11 @@ setopt HIST_IGNORE_ALL_DUPS HIST_IGNORE_SPACE HIST_REDUCE_BLANKS SHARE_HISTORY E
 
 # ── completion (oh-my-zsh already runs compinit) ────────────────────
 if ! (( $+functions[compdef] )); then
-  autoload -Uz compinit && compinit -i -d "${XDG_CACHE_HOME:-$HOME/.cache}/zcompdump-$ZSH_VERSION"
+  # the full scan of every completion directory costs ~5 ms: do it once a day,
+  # trust the dump in between (-C)
+  () { local d="${XDG_CACHE_HOME:-$HOME/.cache}/zcompdump-$ZSH_VERSION"; local -a fresh=( $d(Nmh-24) )
+       autoload -Uz compinit
+       if (( $#fresh )); then compinit -C -d $d; else compinit -i -d $d; fi }
 fi
 zstyle ':completion:*' menu select
 zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}'          # case-insensitive
@@ -132,10 +161,13 @@ function _wick_claude {
 
 # ── current kube context, read straight from kubeconfig (kubectl is slow) ─
 function _wick_kctx {
-  local f
+  setopt localoptions extendedglob
+  local f; local -a m
   for f in ${(s.:.)${KUBECONFIG:-$HOME/.kube/config}}; do
     [[ -f $f ]] || continue
-    f=$(sed -n 's/^current-context:[[:space:]]*//p' $f 2>/dev/null | head -n1 | tr -d "\"'[:cntrl:]")
+    m=( ${(M)${(f)"$(<$f)"}:#current-context:*} )                        # no fork
+    f=${${m[1]-}#current-context:}
+    f=${${f//[[:cntrl:]\"\']/}##[[:space:]]#}; f=${f%%[[:space:]]#}
     [[ -n $f ]] && { print -r -- $f; return }
   done
 }
@@ -190,14 +222,17 @@ function _wick_guard {
 # ── 📍 here: what did I run in this directory? (Alt+R picks one) ─────
 # Every command is logged with its directory (one print, no fork) to:
 typeset -g _WICK_DIRHIST=${XDG_DATA_HOME:-$HOME/.local/share}/wick/dirhist
-zmodload -F zsh/datetime p:EPOCHSECONDS 2>/dev/null
+zmodload -F zsh/datetime p:EPOCHSECONDS b:strftime 2>/dev/null
 if [[ ${WICK_DIRHIST:-1} == 1 ]]; then
   [[ -e $_WICK_DIRHIST ]] || { mkdir -p ${_WICK_DIRHIST:h} && ( umask 077; : >> $_WICK_DIRHIST ) } 2>/dev/null
   () { local -a big=( $_WICK_DIRHIST(N.Lk+4096) )      # > 4 MB → keep the newest 20k
        (( $#big )) && tail -n 20000 $_WICK_DIRHIST > $_WICK_DIRHIST.tmp && mv -f $_WICK_DIRHIST.tmp $_WICK_DIRHIST }
   function _wick_dirhist_log {
+    setopt localoptions extendedglob
     [[ $1 == [[:space:]]* || -z ${1//[[:space:]]/} ]] && return   # " cmd" stays private, like history
     [[ $1 == (here|exit|clear|pwd)(| *) ]] && return                # noise
+    # a secret typed on the command line stays out of this file
+    [[ $1 == (#i)*(password|passwd|secret|token|api[-_]#key|authorization|bearer)* ]] && return
     print -r -- "${EPOCHSECONDS}"$'\t'"$PWD"$'\t'"${1//$'\n'/ }" >> $_WICK_DIRHIST 2>/dev/null
   }
   autoload -Uz add-zsh-hook && add-zsh-hook preexec _wick_dirhist_log
@@ -224,47 +259,87 @@ function _wick_here_widget {
 
 # ── 🤖 ai: describe it in words → get the command on your prompt line ─
 # `ai list the 10 biggest files here`  or type the words and press Alt+E.
-# Nothing runs by itself: the command is put on the line for you to check.
-# Which AI: WICK_AI=claude (default) | codex · WICK_AI_MODEL= (empty = haiku for
-# Claude; your Codex default model for Codex, with low reasoning so it's quick)
+# Nothing runs by itself: the command is put on the line for you to read first.
+# A question no command answers ("ai what does chmod 644 mean?") is answered in
+# a few lines instead. Uses the AI CLI you already have and are signed in to:
+# WICK_AI=claude (default) | codex · WICK_AI_MODEL= (empty = haiku for Claude;
+# your Codex default model for Codex, with low reasoning so it's quick).
+# What is sent: your words, the OS and the current directory's path. No files.
+function _wick_ai_engine {   # the AI you chose — or the other one when only that is installed
+  local e=${WICK_AI:-claude} o=codex
+  [[ $e == codex ]] && o=claude
+  if (( $+commands[$e] )); then print -r -- $e
+  elif (( $+commands[$o] )); then print -r -- $o
+  else return 1; fi
+}
 function _wick_ai_label {
-  local engine=${WICK_AI:-claude}
+  local engine; engine=$(_wick_ai_engine) || engine=${WICK_AI:-claude}
   if [[ $engine == codex ]]; then print -r -- "codex${WICK_AI_MODEL:+ · $WICK_AI_MODEL}"
   else print -r -- "claude · ${WICK_AI_MODEL:-haiku}"; fi
 }
+function _wick_ai_setup {    # no AI CLI here: say how to get one
+  print -u2 -- "ai needs Claude Code or Codex (either one). Install it, run it once to sign in, done:"
+  print -u2 -- "  Claude Code   curl -fsSL https://claude.ai/install.sh | bash     then: claude"
+  print -u2 -- "  Codex         npm install -g @openai/codex                       then: codex"
+  print -u2 -- "Pick which one ai uses:  wick set ai claude|codex   ·   check: wick doctor"
+}
 function _wick_ai_ask {
-  local engine=${WICK_AI:-claude}
-  (( $+commands[$engine] )) || { print -u2 "ai: '$engine' is not installed (wick set ai claude|codex)"; return 1 }
+  setopt localoptions extendedglob
+  local engine; engine=$(_wick_ai_engine) || { _wick_ai_setup; return 1 }
   local sys="You turn a request into ONE shell command for zsh on ${OSTYPE} (cwd: ${PWD}). \
 Reply with ONLY the command — no explanation, no markdown, no code fences. \
-The request may be in any language. Prefer safe, read-only forms when it is ambiguous."
-  local out
+The request may be in any language. Prefer safe, read-only forms when it is ambiguous. \
+If the request is a question that no command can answer, reply instead with a short answer \
+of at most 4 lines, every line starting with '# '."
+  local out err rc=0 tmp; local -a el; tmp=$(mktemp) || return 1
   if [[ $engine == codex ]]; then
-    local tmp; tmp=$(mktemp) || return 1
     codex exec --skip-git-repo-check --ephemeral -s read-only --color never \
       -c model_reasoning_effort='"low"' ${WICK_AI_MODEL:+-m "$WICK_AI_MODEL"} -o "$tmp" \
-      "$sys"$'\n\nRequest: '"$*" >/dev/null 2>&1 </dev/null
-    out=$(<$tmp); rm -f "$tmp"
+      "$sys"$'\n\nRequest: '"$*" >/dev/null 2>"$tmp.err" </dev/null || rc=$?
+    out=$(<$tmp)
   else
     out=$(WICK_QUIET=1 CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1 command claude -p --model "${WICK_AI_MODEL:-haiku}" \
-            --tools "" --no-session-persistence --system-prompt "$sys" "$*" 2>/dev/null </dev/null) || return 1
+            --tools "" --no-session-persistence --system-prompt "$sys" "$*" 2>"$tmp.err" </dev/null) || rc=$?
   fi
+  el=( ${(f)"$(<$tmp.err)"} ); err=${el[-1]-}; rm -f "$tmp" "$tmp.err"
   out=${(F)${(f)out}:#\`\`\`*}                      # drop ``` fence lines
+  # the reply goes onto your command line: no control characters (escape codes
+  # could hide part of a command), no blank edges
+  out=${(F)${(f)out}//[[:cntrl:]]/}
   out=${${out##[[:space:]]#}%%[[:space:]]#}
-  [[ -n $out ]] && print -r -- "$out"
+  [[ $out == \`*\` && $out != *$'\n'* ]] && out=${${out#\`}%\`}   # `one command` in inline-code quotes
+  if [[ -z $out ]]; then
+    err=${err//[[:cntrl:]]/}
+    print -u2 -- "ai: no answer from $engine${err:+ — $err}"
+    print -u2 -- "    is it signed in? run \`$engine\` once · other AI: wick set ai claude|codex"
+    return 1
+  fi
+  print -r -- "$out"
+}
+function _wick_ai_is_answer {   # every line starts with "#": words for you, not a command
+  local l; for l in "${(@f)1}"; do [[ $l == \#* ]] || return 1; done
 }
 function ai {
-  [[ $# -gt 0 ]] || { print -u2 "usage: ai <what you want to do>"; return 1 }
+  [[ $# -gt 0 ]] || { print -u2 "usage: ai <what you want to do>     e.g.  ai find files bigger than 100 MB"; return 1 }
   print -nu2 -P "%F{${WICK_C_overlay1:-#6c7086}}🤖 ${$(_wick_ai_label)//\%/%%} thinking…%f\r"
-  local cmd; cmd=$(_wick_ai_ask "$@"); print -nu2 $'\e[2K'
-  [[ -n $cmd ]] || { print -u2 -P "%F{${WICK_C_red:-#f38ba8}}no answer%f"; return 1 }
-  print -z -- "$cmd"                                 # lands on your next prompt line
+  local cmd rc; cmd=$(_wick_ai_ask "$@" 2>&1); rc=$?; print -nu2 $'\e[2K'
+  if (( rc )); then print -ru2 -- "$cmd"; return 1; fi
+  if _wick_ai_is_answer "$cmd"; then
+    local l; for l in "${(@f)cmd}"; do print -r -- "🤖 ${${l#\#}# }"; done
+  else
+    print -z -- "$cmd"                               # lands on your next prompt line; Enter runs it
+  fi
 }
+# plain words often hold ? * [ ] — don't let zsh treat them as file patterns
+# ("ai what is this?" would otherwise fail with "no matches found")
+alias ai='noglob ai'
 function _wick_ai_widget {
   [[ -n ${BUFFER//[[:space:]]/} ]] || return
   zle -M "🤖 $(_wick_ai_label) thinking…"; zle -R
-  local cmd; cmd=$(_wick_ai_ask "$BUFFER")
-  if [[ -n $cmd ]]; then BUFFER=$cmd; CURSOR=$#BUFFER; zle -M ""; else zle -M "🤖 no answer"; fi
+  local cmd; cmd=$(_wick_ai_ask "$BUFFER" 2>&1)
+  if (( $? )); then zle -M "$cmd"
+  elif _wick_ai_is_answer "$cmd"; then zle -M "🤖 ${cmd//$'\n'\# /$'\n'   }"
+  else BUFFER=$cmd; CURSOR=$#BUFFER; zle -M ""; fi
 }
 if [[ -o zle ]]; then
   zle -N _wick_here_widget; bindkey '^[r' _wick_here_widget   # Alt+R
@@ -302,6 +377,19 @@ else
   fi
 fi
 
+# ── your aliases: `wick alias gs 'git status'` · wick alias · wick alias rm gs ─
+# Kept in ~/.config/wick/aliases.zsh (yours: survives updates, edit it freely).
+[[ -r $HOME/.config/wick/aliases.zsh ]] && source $HOME/.config/wick/aliases.zsh
+# `wick alias …` rewrites that file; this makes the change count in this shell too
+function wick {
+  command wick "$@"; local rc=$?
+  if [[ ${1-} == alias && $rc == 0 ]]; then
+    [[ ${2-} == (rm|remove) ]] && (( $# > 2 )) && unalias -- "${@:3}" 2>/dev/null
+    [[ -r $HOME/.config/wick/aliases.zsh ]] && source $HOME/.config/wick/aliases.zsh
+  fi
+  return $rc
+}
+
 # ── prompt ──────────────────────────────────────────────────────────
 # OS icon worked out once here, so starship doesn't read /etc/os-release on every prompt
 if [[ -z $WICK_OS_ICON ]]; then
@@ -319,12 +407,17 @@ if [[ -z $WICK_OS_ICON ]]; then
   export WICK_OS_ICON
 fi
 export WICK_PROD_PATTERN
-(( $+commands[starship] )) && eval "$(starship init zsh)"
+if (( $+commands[starship] )); then
+  if _wick_init starship starship init zsh --print-full-init; then source $REPLY; else eval "$(starship init zsh)"; fi
+fi
 
 # ── one-line greeting (disable: WICK_GREETING=0 in config.sh) ───────
 if [[ -o interactive && -t 1 && "${WICK_GREETING:-1}" == 1 && -z "$TMUX" && "$TERM_PROGRAM" != "vscode" ]]; then
   () {
-    local h=$(date +%H) g k8s
+    local h hm g k8s
+    strftime -s h %H $EPOCHSECONDS 2>/dev/null || h=$(date +%H)
+    strftime -s hm %H:%M $EPOCHSECONDS 2>/dev/null || hm=$(date +%H:%M)
+    h=$(( 10#$h ))
     if [[ "$WICK_LANG" == ka ]]; then
       if   (( h < 12 )); then g="☀️  დილა მშვიდობისა"
       elif (( h < 18 )); then g="🌤️  გამარჯობა"
@@ -334,7 +427,7 @@ if [[ -o interactive && -t 1 && "${WICK_GREETING:-1}" == 1 && -z "$TMUX" && "$TE
       elif (( h < 18 )); then g="🌤️  Good afternoon"
       else                    g="🌙 Good evening"; fi
     fi
-    local line="%F{${WICK_C_mauve:-#cba6f7}}${g}, %B${${USER:-$USERNAME}//\%/%%}%b%f  %F{${WICK_C_overlay1:-#6c7086}}·%f  %F{${WICK_C_blue:-#89b4fa}}$(date '+%H:%M')%f"
+    local line="%F{${WICK_C_mauve:-#cba6f7}}${g}, %B${${USER:-$USERNAME}//\%/%%}%b%f  %F{${WICK_C_overlay1:-#6c7086}}·%f  %F{${WICK_C_blue:-#89b4fa}}${hm}%f"
     k8s=$(_wick_kctx)
     print -nP "$line"
     # the context name comes from kubeconfig: print it raw (no %-escapes, no $(…) via PROMPT_SUBST)

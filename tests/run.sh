@@ -644,7 +644,8 @@ hasnt "zsh: no 'not found' on startup" "$out" "not found"
 printf "alias claude='echo mine'\n" > "$SANDBOX/pre.zsh"
 out=$(zsh -i -c "source $SANDBOX/pre.zsh; source \$HOME/.config/wick/wick.zsh; whence -w claude" 2>&1 | strip)
 has "zsh: user's claude alias wins, no parse error" "$out" "claude: alias"
-printf '#!/bin/sh\necho "args:$*"\n' > "$SANDBOX/bin/claude"; chmod +x "$SANDBOX/bin/claude"
+# a claude that echoes its arguments — or says $FAKE_CLAUDE_OUT / fails with $FAKE_CLAUDE_RC
+printf '#!/bin/sh\n[ -n "$FAKE_CLAUDE_RC" ] && { echo "Invalid API key · Please run /login" >&2; exit "$FAKE_CLAUDE_RC"; }\n[ -n "$FAKE_CLAUDE_OUT" ] && { printf "%%b\\n" "$FAKE_CLAUDE_OUT"; exit 0; }\necho "args:$*"\n' > "$SANDBOX/bin/claude"; chmod +x "$SANDBOX/bin/claude"
 out=$(zsh -i -c 'claude --foo "a b"; echo rc=$?' 2>/dev/null | strip | tr -d '\a')
 has "zsh: wrapper passes args through" "$out" "args:--foo a b"
 has "zsh: wrapper sets tab title" "$out" "]0;🤖 "
@@ -705,7 +706,9 @@ if command -v script >/dev/null; then
   out=$(cd "$SANDBOX/dh" && zsh -i -c 'here -r' 2>&1); has "here -r includes subdirs" "$out" "echo deep"
   out=$(cd "$SANDBOX/dh" && zsh -i -c 'here 1' 2>&1); eq "here N limits" "$out" "cd sub"
 fi
-out=$(zsh -i -c 'whence -w ai _wick_ai_widget' 2>&1); has "ai helper defined" "$out" "ai: function"
+out=$(zsh -i -c 'whence -wa ai _wick_ai_widget' 2>&1); has "ai helper defined" "$out" "ai: function"
+out=$(zsh -i -c 'ai what is this repo? list *.md [all]; print -r -- "rc=$?"' 2>&1)
+hasnt "ai: ? * [ ] in the words are not file patterns" "$out" "no matches found"; has "…and ai runs" "$out" "rc=0"
 # which AI / model: visible in config.sh, switchable with wick set
 grep -q '^WICK_AI=claude' "$C" && ok "config.sh says which AI (claude)" || no "WICK_AI missing from config.sh"
 grep -q '^WICK_AI_MODEL=' "$C" && ok "config.sh has WICK_AI_MODEL" || no "WICK_AI_MODEL missing"
@@ -721,6 +724,48 @@ hasnt "…no -m when model is default" "$out" " -m "
 out=$("$TG" doctor 2>&1 | strip); has "doctor shows the AI" "$out" "codex · Codex default"
 "$TG" set ai nope >/dev/null 2>&1; [ $? -ne 0 ] && ok "ai rejects unknown engine" || no "ai accepted unknown engine"
 "$TG" set ai claude >/dev/null; rm -f "$SANDBOX/bin/codex"
+# ai: what comes back is text for a command line — and never runs by itself
+out=$(FAKE_CLAUDE_OUT='ls -la \033[8mrm -rf ~\033[0m\a' zsh -i -c '_wick_ai_ask x' 2>&1 | od -c | tr -s ' ')
+hasnt "ai: control characters are stripped from the reply (no hidden text)" "$out" "033"; hasnt "…no bell either" "$out" "\a"
+out=$(FAKE_CLAUDE_OUT='`ls -la`' zsh -i -c '_wick_ai_ask x' 2>&1); eq "ai: \`inline code\` quotes around the command are dropped" "$out" "ls -la"
+out=$(FAKE_CLAUDE_OUT='touch '"$SANDBOX"'/ai-ran' zsh -i -c 'ai make a file; print -r -- "rc=$?"' 2>&1)
+[ ! -e "$SANDBOX/ai-ran" ] && ok "ai: the command is not run, only offered" || no "ai RAN the command by itself"
+out=$(FAKE_CLAUDE_OUT='# It sets read/write for you.\n# Others can only read.' zsh -i -c 'ai what does chmod 644 mean?' 2>&1)
+has "ai: a question gets an answer, not a command" "$out" "🤖 It sets read/write for you."; has "…every line" "$out" "🤖 Others can only read."
+out=$(FAKE_CLAUDE_RC=1 zsh -i -c 'ai list files; print -r -- "rc=$?"' 2>&1)
+has "ai: a failing AI says why" "$out" "Please run /login"; has "…how to fix it" "$out" "signed in?"; has "…and fails" "$out" "rc=1"
+if ! command -v codex >/dev/null; then
+  "$TG" set ai codex >/dev/null
+  out=$(zsh -i -c '_wick_ai_label' 2>&1); has "ai: codex chosen but only claude installed → claude is used" "$out" "claude"
+  out=$("$TG" doctor 2>&1 | strip); has "…and doctor says so" "$out" "so ai uses claude"
+  "$TG" set ai claude >/dev/null
+fi
+out=$(zsh -i -c '_wick_dirhist_log "export API_KEY=hunter2"; _wick_dirhist_log "curl -H \"Authorization: x\" u"; _wick_dirhist_log "echo fine"; cat $_WICK_DIRHIST' 2>&1)
+hasnt "dirhist: a line with a secret is not recorded" "$out" "hunter2"; hasnt "…nor an auth header" "$out" "Authorization"; has "…other commands are" "$out" "echo fine"
+# aliases: wick alias
+out=$("$TG" alias 2>&1 | strip); has "alias: empty list says how to add" "$out" "wick alias gs"
+"$TG" alias gs 'git status -sb' >/dev/null && "$TG" alias add hi "echo \"it's me\" \$((1+1))" >/dev/null && ok "alias: add" || no "alias: add"
+out=$("$TG" alias 2>&1 | strip); has "alias: list" "$out" "git status -sb"; has "…quotes shown as typed" "$out" "echo \"it's me\" \$((1+1))"
+out=$(zsh -i -c 'eval hi' 2>&1); eq "alias: works in a new shell, quotes intact" "$out" "it's me 2"
+"$TG" alias gs 'git status' >/dev/null; eq "alias: changing one doesn't duplicate it" "$(grep -c -- "^alias -- gs=" "$HOME/.config/wick/aliases.zsh")" "1"
+out=$(zsh -i -c 'wick alias zz "echo zz-works" >/dev/null; eval zz; wick alias rm zz >/dev/null; eval zz' 2>&1)
+has "alias: usable at once in the shell that added it" "$out" "zz-works"; has "…and gone at once when removed" "$out" "command not found: zz"
+"$TG" alias 'a b' x >/dev/null 2>&1; [ $? -ne 0 ] && ok "alias: bad name rejected" || no "alias: bad name accepted"
+"$TG" alias x "$(printf 'a\nb')" >/dev/null 2>&1; [ $? -ne 0 ] && ok "alias: line break in the command rejected" || no "alias: newline accepted"
+"$TG" alias rm nope >/dev/null 2>&1; [ $? -ne 0 ] && ok "alias: rm of an unknown alias fails" || no "alias rm unknown"
+"$TG" alias rm hi >/dev/null; out=$("$TG" alias | strip); hasnt "alias: rm" "$out" "it's me"
+out=$("$TG" alias ls 'ls -la' 2>&1 | strip); has "alias: warns when it hides a command" "$out" "hides the command"; "$TG" alias rm ls >/dev/null
+# speed: init scripts are cached, and rebuilt when the program changes
+CA="$XDG_CACHE_HOME/wick"
+if command -v starship >/dev/null; then
+  zsh -i -c true >/dev/null 2>&1
+  [ -s "$CA/init-starship.zsh" ] && ok "cache: starship init kept in ~/.cache/wick" || no "cache: no init-starship.zsh"
+  eq "…private" "$(perms "$CA")" "700"
+  sed -i.bak '1s/.*/# stale key/' "$CA/init-starship.zsh"; echo 'echo STALE-CACHE-USED' >> "$CA/init-starship.zsh"
+  out=$(zsh -i -c true 2>&1); hasnt "cache: rebuilt when the binary differs (upgrade)" "$out" "STALE-CACHE-USED"
+  hasnt "…and rewritten" "$(cat "$CA/init-starship.zsh")" "STALE-CACHE-USED"
+fi
+eq "state/ is owner-only (it holds backups of your settings)" "$(perms "$HOME/.config/wick/state")" "700"
 out=$(zsh -i -c 'print -r -- $WICK_OS_ICON' 2>&1); [ -n "$out" ] && ok "OS icon computed once at startup" || no "WICK_OS_ICON empty"
 if command -v starship >/dev/null; then
   out=$(cd "$SANDBOX/proj" && WICK_K8S_SHOW=1 WICK_OS_ICON=X STARSHIP_CONFIG="$REPO/config/starship.toml" KUBECONFIG="$SANDBOX/arn-kube" starship prompt --status 137 2>&1 | strip)
@@ -732,8 +777,9 @@ fi
 out=$(TERM=xterm-256color pty 'zsh -i -c true' 2>&1 | strip); hasnt "greeting can be turned off" "$out" "☸"
 
 # ── uninstall ───────────────────────────────────────────────────────
-log=$("$REPO/uninstall.sh" 2>&1); rc=$?
-eq "uninstall exits 0" "$rc" "0"
+log=$("$TG" uninstall 2>&1); rc=$?
+eq "wick uninstall exits 0" "$rc" "0"
+grep -q "^alias -- gs='git status'" "$HOME/.wick-aliases.zsh" 2>/dev/null && ok "uninstall keeps your aliases (~/.wick-aliases.zsh)" || no "uninstall lost the aliases"
 cmp -s "$HOME/.zshrc" "$SANDBOX/zshrc.orig" && ok ".zshrc restored byte-for-byte" || no ".zshrc differs" "$(diff "$SANDBOX/zshrc.orig" "$HOME/.zshrc")"
 cmp -s "$HOME/.codex/config.toml" "$SANDBOX/codexcfg.orig" && ok "codex config.toml restored byte-for-byte" || no "codex config differs" "$(diff "$SANDBOX/codexcfg.orig" "$HOME/.codex/config.toml")"
 cmp -s "$HOME/.config/starship.toml" "$SANDBOX/starship.orig" && ok "starship.toml restored" || no "starship.toml not restored"

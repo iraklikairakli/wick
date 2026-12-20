@@ -5,6 +5,32 @@ Each release's notes are taken from this file.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-21
+
+wick is for everyone who works in a shell, not only for Kubernetes users. This release makes the everyday parts better: faster startup, an `ai` that is easy to set up and safer, and aliases.
+
+### Added
+- `wick alias`: your own aliases without editing files. `wick alias gs 'git status'` adds or changes one, `wick alias` lists them, `wick alias rm gs` removes, `wick alias edit` opens the file. They work at once in the current shell, survive updates, and `wick uninstall` hands them back (`~/.wick-aliases.zsh`).
+- `ai` answers questions too: `ai what does chmod 644 mean?` prints a short answer instead of a command.
+- `ai` works out of the box with whichever of Claude Code or Codex you have. With neither it says how to install one; when the AI fails it shows the AI's own error (for example that you need to sign in). `wick doctor` shows which one is used.
+- `wick uninstall`, so you don't need to remember where the clone is.
+
+### Faster
+- A new terminal opens in about 40 ms instead of 54 (measured with `wick bench` on an Apple silicon Mac). The setup code of starship, fzf and zoxide is cached in `~/.cache/wick` and rebuilt when the program changes; the greeting and the Kubernetes context no longer start any programs; the completion system does its full check once a day.
+
+### Security
+- `~/.config/wick` and its `state/` folder are now readable only by you. `state/` holds backups of your Claude and Codex settings, which were world-readable copies.
+- Control characters are stripped from what `ai` gets back, so a reply can't hide part of a command with escape codes. As before, nothing `ai` writes runs until you press Enter.
+- The per-directory history (`here`) skips lines that look like they carry a secret (`password`, `token`, `api_key`, `Authorization`, …).
+
+### Fixed
+- `ai what is this?` failed with "zsh: no matches found": zsh read `?`, `*` and `[ ]` in your words as file patterns.
+- A command that `ai` returned in \`inline code\` quotes kept the quotes.
+- `~/.local/bin` was added to `PATH` again in every nested shell.
+
+### Changed
+- The README is rewritten for everyone who uses a terminal, with setup steps for macOS and Linux, an `ai` setup guide, a security and privacy section and troubleshooting. Kubernetes features are described as what they are: optional.
+
 ## [1.2.0] - 2026-12-21
 
 macOS is now fully supported, tested on a real Mac (macOS 27, Apple silicon).

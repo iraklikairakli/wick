@@ -8,7 +8,9 @@
 #   wick theme [name]      pick a color theme (live preview) · theme list
 #   wick update            get the newest version (shows what's new)
 #   wick version           installed version · is there an update?
+#   wick alias [NAME CMD]  your aliases: list · add/change · alias rm NAME · alias edit
 #   wick config            open config.sh in $EDITOR
+#   wick uninstall         remove wick and put everything back
 #   wick terminal          make '✨ wick' the default profile (GNOME Terminal / Terminal.app)
 set -uo pipefail
 
@@ -42,7 +44,7 @@ now_ms() {  # GNU date knows %N; BSD date prints a literal N
   case $n in *N) perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000' ;; *) echo $(( n / 1000000 )) ;; esac
 }
 
-usage() { sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '3,14p' "$0" | sed 's/^# \{0,1\}//'; }
 
 # ── doctor ──────────────────────────────────────────────────────────
 doctor() {
@@ -136,8 +138,13 @@ doctor() {
   sect "AI helper (ai · Alt+E)"
   local eng=${WICK_AI:-claude} mdl=${WICK_AI_MODEL:-}
   [ -z "$mdl" ] && { [ "$eng" = claude ] && mdl=haiku || mdl="Codex default"; }
-  have "$eng" && pass "$eng · $mdl  (change: wick set ai claude|codex · wick set ai-model <name>)" \
-              || meh "$eng is not installed — ai won't work (wick set ai claude|codex)"
+  local other=codex; [ "$eng" = codex ] && other=claude
+  if have "$eng"; then pass "$eng · $mdl  (change: wick set ai claude|codex · wick set ai-model <name>)"
+  elif have "$other"; then pass "$other (WICK_AI=$eng isn't installed, so ai uses $other — make it stick: wick set ai $other)"
+  else
+    meh "no AI CLI found — ai and Alt+E need Claude Code or Codex (either one), signed in:"
+    printf '      %sClaude Code: curl -fsSL https://claude.ai/install.sh | bash · Codex: npm install -g @openai/codex%s\n' "$D" "$R"
+  fi
 
   sect "Notifications"
   if [ "$OS" = Darwin ]; then
@@ -807,6 +814,68 @@ version() {
   esac
 }
 
+# ── aliases ─────────────────────────────────────────────────────────
+# ~/.config/wick/aliases.zsh, one `alias -- name='command'` per line. wick.zsh
+# sources it; the `wick` shell function re-reads it after every change.
+ALIASES="$DEST/aliases.zsh"
+alias_names() { sed -n "s/^alias -- \([^=]*\)='.*'\$/\1/p" "$ALIASES" 2>/dev/null; }
+alias_cmd() {
+  local sub=${1:-list} name val q t line
+  [ $# -gt 1 ] && [[ $sub == list || $sub == ls || $sub == edit ]] && sub=add-named   # an alias called ls / list / edit
+  case "$sub" in
+    list|ls)
+      if [ -z "$(alias_names)" ]; then
+        printf "no aliases yet — add one:  %swick alias gs 'git status'%s\n" "$Bo" "$R"; return 0
+      fi
+      while IFS= read -r line; do
+        [[ $line =~ ^alias\ --\ ([^=]+)=\'(.*)\'$ ]] || continue
+        val=${BASH_REMATCH[2]//"'\\''"/"'"}
+        printf '  %s%-12s%s %s\n' "$G" "${BASH_REMATCH[1]}" "$R" "$val"
+      done < "$ALIASES"
+      printf "%s  add: wick alias NAME 'COMMAND' · remove: wick alias rm NAME · edit the file: wick alias edit%s\n" "$D" "$R" ;;
+    edit)
+      [ -f "$ALIASES" ] || alias_write
+      "${VISUAL:-${EDITOR:-nano}}" "$ALIASES" ;;
+    rm|remove)
+      shift; [ $# -gt 0 ] || { echo "usage: wick alias rm NAME…" >&2; return 1; }
+      for name in "$@"; do
+        if ! grep -qxF "$name" <<<"$(alias_names)"; then echo "no alias named: $name" >&2; return 1; fi
+      done
+      for name in "$@"; do alias_write "$name"; printf '%s✓%s removed %s\n' "$G" "$R" "$name"; done ;;
+    *)
+      [ "$sub" = add ] && shift
+      name=${1:-}; shift 2>/dev/null; val=$*
+      if [ -z "$name" ] || [ -z "$val" ]; then
+        echo "usage: wick alias NAME 'COMMAND'    e.g.  wick alias gs 'git status'" >&2; return 1
+      fi
+      [[ $name =~ ^[A-Za-z0-9_.,:@+-]+$ ]] || { echo "not an alias name: $name  (letters, digits and . , : @ + - _)" >&2; return 1; }
+      [[ $val == *[[:cntrl:]]* ]] && { echo "the command can't contain control characters or line breaks" >&2; return 1; }
+      alias_write "$name" "$val" || return 1
+      printf '%s✓%s %s%s%s → %s\n' "$G" "$R" "$Bo" "$name" "$R" "$val"
+      t=$(type -P "$name" 2>/dev/null) && printf '  %snote: this now hides the command %s (run that with: command %s)%s\n' "$Y" "$t" "$name" "$R"
+      return 0 ;;
+  esac
+}
+# rewrite the file without $1, then with $1=$2 when a command is given
+alias_write() {
+  local name=${1:-} val=${2:-} t q
+  t=$(mktemp "$DEST/aliases.XXXXXX") || return 1
+  { if [ -f "$ALIASES" ]; then
+      if [ -n "$name" ]; then grep -vF -- "alias -- $name='" "$ALIASES"; else cat "$ALIASES"; fi
+    else
+      printf '# your aliases — managed by `wick alias`, and yours to edit (wick alias edit)\n'
+    fi
+    if [ -n "$val" ]; then q=${val//"'"/"'\\''"}; printf "alias -- %s='%s'\n" "$name" "$q"; fi
+  } > "$t"
+  mv -f "$t" "$ALIASES"
+}
+
+uninstall() {
+  local repo; repo=$(repo_dir) || true
+  if [ -n "$repo" ] && [ -x "$repo/uninstall.sh" ]; then exec "$repo/uninstall.sh" "$@"; fi
+  echo "can't find the wick clone this was installed from — run ./uninstall.sh there" >&2; return 1
+}
+
 # ── notify-test ─────────────────────────────────────────────────────
 notify_test() {
   local nt="$DEST/claude/notify.sh"
@@ -885,6 +954,8 @@ case "${1:-help}" in
   terminal)            if [ "$OS" = Darwin ]; then terminal_app_default; else gnome_default; fi ;;
   gnome)               gnome_default ;;
   _terminal-remove)    terminal_app_remove ;;
+  alias|aliases)       shift; alias_cmd "$@" ;;
+  uninstall)           shift; uninstall "$@" ;;
   config|edit)         exec "${VISUAL:-${EDITOR:-nano}}" "$CFG" ;;
   -h|--help|help)      usage ;;
   *) echo "unknown command: $1" >&2; usage >&2; exit 1 ;;

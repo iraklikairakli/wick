@@ -62,6 +62,8 @@ fi
 [[ "$LANG_OPT" == ka || "$LANG_OPT" == en ]] || { echo "--lang must be en or ka" >&2; exit 1; }
 
 mkdir -p "$DEST/claude" "$DEST/codex" "$DEST/bin" "$STATE" "$HOME/.local/bin"
+# owner only: state/ keeps backups of your Claude and Codex settings, which may hold keys
+chmod 700 "$DEST" "$STATE"
 
 # Rewrite a file in place (keeps symlinks such as a dotfile-managed settings.json intact)
 write_over() { cat "$1" > "$2" && rm -f "$1"; }
@@ -147,6 +149,8 @@ install -m 755 "$REPO/bin/wick"     "$DEST/bin/wick"
 rm -rf "$DEST/themes"; mkdir -p "$DEST/themes"; cp "$REPO"/themes/*.theme "$DEST/themes/"
 ln -sfn "$DEST/bin/wick" "$HOME/.local/bin/wick"
 ok "helper command: wick (doctor · preview · notify-test · set)"
+# the AI behind `ai`: the one you have (Claude Code first)
+AI_DEFAULT=claude; ! have claude && have codex && AI_DEFAULT=codex
 # every setting: default | comment. Existing values in config.sh are never overwritten.
 settings=(
   "WICK_LANG=$LANG_OPT|en | ka — greeting & notification language"
@@ -160,7 +164,7 @@ settings=(
   "WICK_K8S_PROMPT=typing|☸ in the prompt: typing = while you type kubectl/helm/k9s … · always"
   "WICK_PROD_GUARD=1|1 = confirm mutating kubectl/helm on a prod context"
   "WICK_DIRHIST=1|1 = remember commands per directory (here, Alt+R)"
-  "WICK_AI=claude|AI behind \`ai\` and Alt+E: claude (Claude Code) | codex"
+  "WICK_AI=$AI_DEFAULT|AI behind \`ai\` and Alt+E: claude (Claude Code) | codex"
   "WICK_AI_MODEL=|model for \`ai\`; empty = haiku for claude, your default for codex"
   "WICK_THEME=catppuccin-mocha|color theme — change with: wick theme"
   "WICK_AUTO_UPDATE=0|1 = install updates by itself (else: a notification with an Update button)"
