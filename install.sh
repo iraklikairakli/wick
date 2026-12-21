@@ -53,7 +53,8 @@ printf '%s%s\n  ✨ wick%s  %scolors · prompt · Claude Code status line%s\n' "
 
 if [ -z "$LANG_OPT" ]; then
   # re-install: keep the language already chosen in config.sh
-  cur=$(sed -n 's/^WICK_LANG=\([a-z]*\).*/\1/p' "$DEST/config.sh" 2>/dev/null | head -n1)
+  # || true: on a first install config.sh doesn't exist yet, and with pipefail a failed sed would end the script
+  cur=$(sed -n 's/^WICK_LANG=\([a-z]*\).*/\1/p' "$DEST/config.sh" 2>/dev/null | head -n1) || true
   if [ -t 0 ]; then
     read -rp "  Greeting & notification language [en/ka] (${cur:-en}): " LANG_OPT || true
   fi

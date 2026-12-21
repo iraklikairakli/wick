@@ -485,6 +485,11 @@ eq "Notification hook once" "$(jq '[.hooks.Notification[].hooks[].command] | len
 grep -q 'my tweak' "$HOME/.config/starship.toml" && ok "edited starship.toml preserved" || no "edited starship.toml clobbered"
 [ -f "$HOME/.config/wick/starship.toml.new" ] && ok "new default saved next to it" || no "starship.toml.new missing"
 log=$(inst --lang en); grep -q '^WICK_LANG=en' "$C" && ok "--lang en switches language" || no "--lang en switches language"
+fresh=$(mktemp -d)  # first install on a new machine: no config.sh yet, no --lang
+HOME="$fresh" "$REPO/install.sh" --no-packages --no-font --no-gnome --no-claude --no-codex </dev/null >/dev/null 2>&1
+eq "first install without --lang exits 0" "$?" "0"
+grep -q '^WICK_LANG=en' "$fresh/.config/wick/config.sh" 2>/dev/null && ok "first install defaults to en" || no "first install defaults to en"
+rm -rf "$fresh"
 "$REPO/install.sh" --lang </dev/null >/dev/null 2>&1; [ $? -ne 0 ] && ok "--lang without value fails cleanly" || no "--lang without value"
 "$REPO/install.sh" --lang fr </dev/null >/dev/null 2>&1; [ $? -ne 0 ] && ok "--lang fr rejected" || no "--lang fr rejected"
 "$REPO/install.sh" --bogus </dev/null >/dev/null 2>&1; [ $? -ne 0 ] && ok "unknown option rejected" || no "unknown option rejected"
