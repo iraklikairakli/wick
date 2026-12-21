@@ -48,6 +48,9 @@ fi
 if [ -f "$STATE/installed-starship" ] && [ -x "$HOME/.local/bin/starship" ]; then
   rm -f "$HOME/.local/bin/starship"; ok "removed starship binary"
 fi
+if [ -f "$STATE/installed-eza" ] && [ -x "$HOME/.local/bin/eza" ]; then
+  rm -f "$HOME/.local/bin/eza"; ok "removed eza binary"
+fi
 
 # ── GNOME Terminal ──────────────────────────────────────────────────
 step "GNOME Terminal"

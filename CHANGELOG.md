@@ -5,6 +5,15 @@ Each release's notes are taken from this file.
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-21
+
+wick now installs the same way on Ubuntu 22.04, 24.04 and 26.04, and all three are tested on every change.
+
+### Fixed
+- Ubuntu 22.04: `ls` had no icons, because `eza` isn't in its package list. The installer now gets the official `eza` binary when apt doesn't have it (`./uninstall.sh` removes it again).
+- Ubuntu 22.04: the Codex status line and theme were skipped, because its Python is older than 3.11. The installer adds `python3-tomli`.
+- A failed font download (offline, proxy) stopped the whole install. It is now a warning and the rest is installed.
+
 ## [1.3.1] - 2026-12-21
 
 ### Fixed

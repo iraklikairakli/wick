@@ -97,7 +97,8 @@ if [ "$DO_PKGS" = 1 ]; then
     fi
   elif have apt-get; then
     want=(zsh git curl jq fzf bat fd-find eza zoxide btop fastfetch fontconfig xz-utils
-          libnotify-bin pulseaudio-utils x11-utils zsh-autosuggestions zsh-syntax-highlighting)
+          libnotify-bin pulseaudio-utils x11-utils zsh-autosuggestions zsh-syntax-highlighting
+          python3-tomli)  # Python < 3.11 (Ubuntu 22.04) has no TOML reader; the Codex step needs one
     # update first: on a fresh system (VM, container) the package lists are empty
     sudo apt-get update -qq >/dev/null 2>&1 || warn "apt-get update reported problems (often unrelated third-party repos), continuing"
     avail=()
@@ -119,6 +120,18 @@ if [ "$DO_PKGS" = 1 ]; then
   else
     ok "starship already installed"
   fi
+  # eza (ls with icons) isn't in older apt repos such as Ubuntu 22.04's: use the official binary
+  if [ "$OS" = Linux ] && ! have eza && [ ! -x "$HOME/.local/bin/eza" ]; then
+    case "$(uname -m)" in x86_64|amd64) arch=x86_64 ;; aarch64|arm64) arch=aarch64 ;; *) arch="" ;; esac
+    if [ -n "$arch" ] && curl -fsSL "https://github.com/eza-community/eza/releases/latest/download/eza_${arch}-unknown-linux-gnu.tar.gz" \
+         | tar -xz -C "$HOME/.local/bin" ./eza 2>/dev/null && [ -x "$HOME/.local/bin/eza" ]; then
+      touch "$STATE/installed-eza"
+      ok "eza installed to ~/.local/bin (ls with icons)"
+    else
+      rm -f "$HOME/.local/bin/eza"
+      info "eza not installed — ls works, just without icons"
+    fi
+  fi
 fi
 
 # ── 2. Nerd Font with Georgian glyphs ───────────────────────────────
@@ -134,9 +147,13 @@ if [ "$DO_FONT" = 1 ]; then
   else
     fdir="$HOME/.local/share/fonts/wick"
     mkdir -p "$fdir"
-    curl -fsSL https://github.com/ryanoasis/nerd-fonts/releases/latest/download/DejaVuSansMono.tar.xz | tar -xJ -C "$fdir"
-    fc-cache -f >/dev/null
-    ok "installed to $fdir"
+    # a failed download (offline, proxy, no xz) is a warning, not the end of the install
+    if curl -fsSL https://github.com/ryanoasis/nerd-fonts/releases/latest/download/DejaVuSansMono.tar.xz | tar -xJ -C "$fdir" 2>/dev/null; then
+      fc-cache -f >/dev/null 2>&1 || true
+      ok "installed to $fdir"
+    else
+      warn "couldn't download the font (network? needs curl and xz-utils) — icons may show as boxes; re-run ./install.sh to retry"
+    fi
   fi
 fi
 

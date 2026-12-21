@@ -53,10 +53,16 @@ jobs:
   docker:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ['22.04', '24.04', '26.04']
     steps:
       - uses: actions/checkout@v5
-      - name: Install on a clean Ubuntu (the real installer, packages included)
+      - name: Install on a clean Ubuntu ${{ matrix.ubuntu }} (the real installer, packages included)
         run: |
-          docker build -t wick:ci .
+          docker build --build-arg UBUNTU=${{ matrix.ubuntu }} -t wick:ci .
           docker run --rm -t wick:ci zsh -i -c 'wick doctor' | tee doctor.txt
           grep -q "All essentials OK" doctor.txt
+          # ls has icons (eza) on every version, also where apt doesn't have it
+          docker run --rm wick:ci zsh -i -c 'whence ls' | grep -q eza

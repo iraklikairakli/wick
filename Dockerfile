@@ -1,6 +1,8 @@
 # wick in a box — try it without touching your machine:
 #   docker run -it --rm ghcr.io/iraklikairakli/wick
-FROM ubuntu:24.04
+# any supported Ubuntu: docker build --build-arg UBUNTU=22.04 .
+ARG UBUNTU=24.04
+FROM ubuntu:${UBUNTU}
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 TERM=xterm-256color
 RUN apt-get update \
  && apt-get install -y --no-install-recommends sudo ca-certificates git curl \
