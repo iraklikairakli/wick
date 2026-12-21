@@ -137,7 +137,7 @@ has "duration ≥1h"             "$out" "1h30m"
 raw=$("$SL" <<<"$full")
 has "7d ≥80% is red"           "$raw" $'\033[38;2;243;139;168m\033[1m91%'
 
-out=$(KUBECONFIG=/nonexistent sl <<<'{}');    eq  "empty JSON → just the default model" "$out" $'\xf3\xb0\x9a\xa9 Claude'
+out=$(KUBECONFIG=/nonexistent sl <<<'{}');    eq  "empty JSON → just the default model" "$out" $'\xf3\xb0\x9a\xa9  Claude'
 out=$(sl <<<'not json at all');              has "garbage input doesn't crash" "$out" "Claude"
 out=$(sl <<<'{"model":{"display_name":"X"},"output_style":{"name":"default"}}'); hasnt "default output style hidden" "$out" "✎"
 out=$(sl <<<'{"context_window":{"current_usage":{"input_tokens":50000,"cache_creation_input_tokens":0,"cache_read_input_tokens":50000},"context_window_size":200000}}')
@@ -173,8 +173,8 @@ git -C "$SANDBOX/clone" checkout -q --detach HEAD
 sha=$(git -C "$SANDBOX/clone" rev-parse --short=7 HEAD)
 out=$(sl <<<"{\"cwd\":\"$SANDBOX/clone\"}"); has "detached HEAD shows sha" "$out" "➦ $sha"
 out=$(sl <<<'{"cwd":"/"}'); hasnt "no git segment outside a repo" "$out" $'\xee\x82\xa0'
-has "dir icon present" "$out" $'\xef\x81\xbc /'
-out=$(sl <<<'{"cost":{"total_duration_ms":60000}}'); has "duration icon present" "$out" $'\xef\x90\xba 1m'
+has "dir icon present" "$out" $'\xef\x81\xbc  /'
+out=$(sl <<<'{"cost":{"total_duration_ms":60000}}'); has "duration icon present" "$out" $'\xef\x90\xba  1m'
 out=$(sl <<<"{\"cwd\":\"$SANDBOX/proj\"}"); has "git icon present" "$out" $'\xee\x82\xa0 feature/x'
 
 # kubeconfig variations

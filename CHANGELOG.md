@@ -5,6 +5,12 @@ Each release's notes are taken from this file.
 
 ## [Unreleased]
 
+## [1.3.4] - 2026-12-21
+
+### Changed
+- GNOME Terminal: icons are now full size. The `✨ wick` profile uses "DejaVuSansM Nerd Font" in place of its "Mono" variant, which squeezed every icon into one cell and made them too small to read. Letters, Georgian included, are the same.
+- The prompt and the Claude Code status line put two spaces after an icon, so a full-size icon never touches the text after it. This looks right with both kinds of font, in any terminal.
+
 ## [1.3.3] - 2026-12-21
 
 ### Fixed

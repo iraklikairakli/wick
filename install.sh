@@ -274,7 +274,9 @@ elif [ "$DO_GNOME" = 1 ]; then
     # a list, not one name: a terminal that can't see the Nerd Font yet (it was started before
     # the font was installed) then uses the plain DejaVu Sans Mono — the same letters, no icons.
     # With one name it would fall back to a proportional font, which looks broken in a terminal.
-    dconf write "${k}font" "'DejaVuSansM Nerd Font Mono,DejaVu Sans Mono,monospace 11'"
+    # "Nerd Font", not "Nerd Font Mono": the same letters, but icons keep their full size
+    # (the Mono variant squeezes every icon into one cell, too small to read at this size).
+    dconf write "${k}font" "'DejaVuSansM Nerd Font,DejaVu Sans Mono,monospace 11'"
     dconf write "${k}cell-height-scale" 1.1
     dconf write "${k}use-transparent-background" true
     dconf write "${k}background-transparency-percent" 8

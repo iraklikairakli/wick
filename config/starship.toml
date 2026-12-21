@@ -164,11 +164,11 @@ surface1 = "#3b4261"
 # /etc/os-release on every prompt — ~7 ms, the slowest thing here)
 [env_var.WICK_OS_ICON]
 style = "bold peach"
-format = "[$env_value ]($style)"
+format = "[$env_value  ]($style)"
 
 [directory]
 style = "bold blue"
-format = "[ $path]($style)[$read_only]($read_only_style) "
+format = "[  $path]($style)[$read_only]($read_only_style) "
 read_only = " 󰌾"
 truncation_length = 4
 truncation_symbol = "…/"
@@ -210,47 +210,47 @@ contexts = [
 ]
 
 [python]
-symbol = " "
+symbol = "  "
 style = "green"
 format = "[$symbol$version( \\($virtualenv\\))]($style) "
 
 [nodejs]
-symbol = " "
+symbol = "  "
 style = "green"
 format = "[$symbol$version]($style) "
 
 [golang]
-symbol = " "
+symbol = "  "
 style = "teal"
 format = "[$symbol$version]($style) "
 
 [rust]
-symbol = " "
+symbol = "  "
 style = "peach"
 format = "[$symbol$version]($style) "
 
 [java]
-symbol = " "
+symbol = "  "
 style = "red"
 format = "[$symbol$version]($style) "
 
 [ruby]
-symbol = " "
+symbol = "  "
 style = "red"
 format = "[$symbol$version]($style) "
 
 [php]
-symbol = " "
+symbol = "  "
 style = "lavender"
 format = "[$symbol$version]($style) "
 
 [terraform]
-symbol = "󱁢 "
+symbol = "󱁢  "
 style = "lavender"
 format = "[$symbol$workspace]($style) "
 
 [docker_context]
-symbol = " "
+symbol = "  "
 style = "blue"
 format = "[$symbol$context]($style) "
 
@@ -275,7 +275,7 @@ symbol = " "
 disabled = false
 time_format = "%H:%M"
 style = "overlay1"
-format = "[ $time]($style)"
+format = "[  $time]($style)"
 
 [character]
 success_symbol = "[❯](bold green)"

@@ -51,8 +51,10 @@ level() {  # $1=percent used → $LV = color (green <50, yellow <80, red)
   else                     LV=$RED; fi
 }
 
+# Icons are followed by two spaces: in a font with full-size icons (wick's GNOME Terminal
+# profile) an icon is wider than one cell and would touch the text after it.
 # ── model · effort · fast · output style ────────────────────────────
-out="${MAUVE}${B}"$'\xf3\xb0\x9a\xa9'" ${model:-Claude}${R}"
+out="${MAUVE}${B}"$'\xf3\xb0\x9a\xa9'"  ${model:-Claude}${R}"
 if [ -n "$effort" ]; then
   case "$effort" in
     low)        e="○" ;;
@@ -72,7 +74,7 @@ if [ -n "$dir" ]; then
   [[ "$short" == "$HOME" || "$short" == "$HOME"/* ]] && short="~${short#"$HOME"}"
   IFS='/' read -ra parts <<<"$short"
   n=${#parts[@]}; (( n > 3 )) && short="…/${parts[n-2]}/${parts[n-1]}"
-  out+="${SEP}${BLUE}"$'\xef\x81\xbc'" ${short}${R}"
+  out+="${SEP}${BLUE}"$'\xef\x81\xbc'"  ${short}${R}"
 fi
 
 # ── git: branch (or short sha) · ⇡ahead ⇣behind · ✎changed ──────────
@@ -156,7 +158,7 @@ fi
 if [ -n "$dur_ms" ]; then
   m=$(( dur_ms / 60000 ))
   if (( m >= 60 )); then t="$((m/60))h$((m%60))m"; else t="${m}m"; fi
-  out+="${SEP}${DIM}"$'\xef\x90\xba'" ${t}${R}"
+  out+="${SEP}${DIM}"$'\xef\x90\xba'"  ${t}${R}"
 fi
 
 printf '%s' "$out"
