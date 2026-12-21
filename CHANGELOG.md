@@ -5,6 +5,14 @@ Each release's notes are taken from this file.
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-21
+
+### Fixed
+- `./install.sh` on a new machine stopped right after the banner, without a message. It now installs, and asks for the language as before.
+
+### Security
+- The CI workflow runs with a read-only GitHub token.
+
 ## [1.3.0] - 2026-12-21
 
 wick is for everyone who works in a shell, not only for Kubernetes users. This release makes the everyday parts better: faster startup, an `ai` that is easy to set up and safer, and aliases.

@@ -3,6 +3,8 @@ on:
   push:
     branches: ['**']        # every branch: test before it reaches main
   pull_request:
+permissions:
+  contents: read            # tests only read the code; no write token for any job
 jobs:
   test:
     runs-on: ubuntu-24.04
