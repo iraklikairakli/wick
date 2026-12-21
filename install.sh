@@ -8,6 +8,7 @@ DEST="$HOME/.config/wick"
 STATE="$DEST/state"
 MARK="# wick"
 
+FONT_NEW=0
 LANG_OPT="" THEME_OPT="" DO_PKGS=1 DO_FONT=1 DO_GNOME=1 DO_CLAUDE=1 DO_CODEX=1
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -150,6 +151,7 @@ if [ "$DO_FONT" = 1 ]; then
     # a failed download (offline, proxy, no xz) is a warning, not the end of the install
     if curl -fsSL https://github.com/ryanoasis/nerd-fonts/releases/latest/download/DejaVuSansMono.tar.xz | tar -xJ -C "$fdir" 2>/dev/null; then
       fc-cache -f >/dev/null 2>&1 || true
+      FONT_NEW=1
       ok "installed to $fdir"
     else
       warn "couldn't download the font (network? needs curl and xz-utils) — icons may show as boxes; re-run ./install.sh to retry"
@@ -269,7 +271,10 @@ elif [ "$DO_GNOME" = 1 ]; then
     dconf write "${k}highlight-foreground-color" "'#CDD6F4'"
     dconf write "${k}palette" "['#45475A','#F38BA8','#A6E3A1','#F9E2AF','#89B4FA','#F5C2E7','#94E2D5','#BAC2DE','#585B70','#F38BA8','#A6E3A1','#F9E2AF','#89B4FA','#F5C2E7','#94E2D5','#A6ADC8']"
     dconf write "${k}use-system-font" false
-    dconf write "${k}font" "'DejaVuSansM Nerd Font Mono 11'"
+    # a list, not one name: a terminal that can't see the Nerd Font yet (it was started before
+    # the font was installed) then uses the plain DejaVu Sans Mono — the same letters, no icons.
+    # With one name it would fall back to a proportional font, which looks broken in a terminal.
+    dconf write "${k}font" "'DejaVuSansM Nerd Font Mono,DejaVu Sans Mono,monospace 11'"
     dconf write "${k}cell-height-scale" 1.1
     dconf write "${k}use-transparent-background" true
     dconf write "${k}background-transparency-percent" 8
@@ -386,5 +391,12 @@ printf '%s\n' "$REPO" > "$STATE/repo"
 git -C "$REPO" rev-parse HEAD > "$STATE/version" 2>/dev/null || rm -f "$STATE/version"
 rm -f "$STATE/update-available"; touch "$STATE/last-check"     # just installed: next check tomorrow
 
-printf '\n%s%s  ✨ Done!%s Open a %snew terminal window%s (or run: exec zsh).\n' "$G" "$Bo" "$R" "$Bl" "$R"
+if [ "$FONT_NEW" = 1 ]; then
+  # terminals that are already running don't know a font installed after they started,
+  # and a new window or tab belongs to the same running terminal
+  printf '\n%s%s  ✨ Done!%s The font is new, so %sclose ALL terminal windows%s, then open one.\n' "$G" "$Bo" "$R" "$Bl" "$R"
+  printf '  %sA new tab or window is not enough. Icons still boxes after that? Log out and back in.%s\n' "$Y" "$R"
+else
+  printf '\n%s%s  ✨ Done!%s Open a %snew terminal window%s (or run: exec zsh).\n' "$G" "$Bo" "$R" "$Bl" "$R"
+fi
 printf '  %sCheck it: wick doctor · Settings: wick set … · Undo: ./uninstall.sh%s\n\n' "$D" "$R"

@@ -395,14 +395,14 @@ function wick {
 if [[ -z $WICK_OS_ICON ]]; then
   () { local id=""; [[ -r /etc/os-release ]] && id=${${${(M)${(f)"$(</etc/os-release)"}:#ID=*}#ID=}//\"/}
     case $OSTYPE:$id in
-      darwin*)        WICK_OS_ICON=$'\uf179' ;;
-      *:ubuntu)       WICK_OS_ICON=$'\uf31b' ;;
-      *:debian)       WICK_OS_ICON=$'\uf306' ;;
-      *:fedora)       WICK_OS_ICON=$'\uf30a' ;;
-      *:arch)         WICK_OS_ICON=$'\uf303' ;;
-      *:linuxmint)    WICK_OS_ICON=$'\uf30e' ;;
-      *:pop)          WICK_OS_ICON=$'\uf32a' ;;
-      *)              WICK_OS_ICON=$'\uf17c' ;;
+      darwin*)        WICK_OS_ICON=$'\xef\x85\xb9' ;;
+      *:ubuntu)       WICK_OS_ICON=$'\xef\x8c\x9b' ;;
+      *:debian)       WICK_OS_ICON=$'\xef\x8c\x86' ;;
+      *:fedora)       WICK_OS_ICON=$'\xef\x8c\x8a' ;;
+      *:arch)         WICK_OS_ICON=$'\xef\x8c\x83' ;;
+      *:linuxmint)    WICK_OS_ICON=$'\xef\x8c\x8e' ;;
+      *:pop)          WICK_OS_ICON=$'\xef\x8c\xaa' ;;
+      *)              WICK_OS_ICON=$'\xef\x85\xbc' ;;
     esac }
   export WICK_OS_ICON
 fi

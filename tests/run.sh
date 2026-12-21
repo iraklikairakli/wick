@@ -780,6 +780,8 @@ fi
 
 "$TG" set greeting off >/dev/null
 out=$(TERM=xterm-256color pty 'zsh -i -c true' 2>&1 | strip); hasnt "greeting can be turned off" "$out" "☸"
+# no UTF-8 locale (root over ssh on a server, a bare container): still no errors at startup
+out=$(env -u LANG -u LC_ALL -u LC_CTYPE zsh -i -c true 2>&1 </dev/null); hasnt "startup is clean without a UTF-8 locale" "$out" "character not in range"
 
 # ── uninstall ───────────────────────────────────────────────────────
 log=$("$TG" uninstall 2>&1); rc=$?

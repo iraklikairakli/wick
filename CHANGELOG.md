@@ -5,6 +5,15 @@ Each release's notes are taken from this file.
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-12-21
+
+### Fixed
+- Right after the first install on Linux, the terminal could look broken: no icons in the prompt, and text in a wide, uneven font. A terminal that is already running doesn't know a font installed after it started, and a new window or tab belongs to the same running terminal. Now:
+  - the installer says to close **all** terminal windows when it has just installed the font,
+  - `wick doctor` warns when your terminal is older than the font,
+  - the `✨ wick` GNOME Terminal profile falls back to the plain DejaVu Sans Mono, so text stays sharp and evenly spaced even before the restart.
+- Without a UTF-8 locale (for example root over SSH on a server), every new shell printed `character not in range` and the prompt had no OS icon.
+
 ## [1.3.2] - 2026-12-21
 
 wick now installs the same way on Ubuntu 22.04, 24.04 and 26.04, and all three are tested on every change.

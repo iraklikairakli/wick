@@ -73,6 +73,15 @@ doctor() {
       || meh "DejaVuSansM Nerd Font not found — brew install --cask font-dejavu-sans-mono-nerd-font"
   elif have fc-list; then
     grep -q "DejaVuSansM Nerd Font" <<<"$(fc-list 2>/dev/null)" && pass "Nerd Font" || meh "DejaVuSansM Nerd Font not found — icons may show as boxes"
+    # a terminal started before the font was installed doesn't know it: no icons until it restarts
+    local fdir="$HOME/.local/share/fonts/wick" tp age fage stale=0
+    if [ -d "$fdir" ] && fage=$(( $(date +%s) - $(stat -c %Y "$fdir" 2>/dev/null || date +%s) )); then
+      for tp in $(pgrep -u "$(id -u)" -f 'gnome-terminal-server|/tilix|/terminator|/kitty|/ghostty' 2>/dev/null); do
+        age=$(ps -o etimes= -p "$tp" 2>/dev/null | tr -d ' ') || continue
+        [ -n "$age" ] && (( age > fage )) && stale=1
+      done
+      (( stale )) && meh "your terminal was started before the font was installed — close ALL terminal windows and open one (a new tab is not enough)"
+    fi
   fi
   # a profile without wick's font draws icons as boxes and Georgian letters on top of each other
   if [ "$OS" != Darwin ] && [ -f "$STATE/gnome-profile-id" ] && have gsettings && have dconf; then
